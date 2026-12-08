@@ -1,0 +1,50 @@
+import type { LabelData } from '../render/labels';
+import type { ReceiptData, ReceiptTemplate } from '../render/receipts';
+
+/** Recent print jobs, kept on this computer so you can see what was sent and whether it worked. */
+
+/** Everything needed to draw and print the same job again. */
+export type ReprintPayload =
+  | { readonly kind: 'receipt'; readonly template: ReceiptTemplate; readonly data: ReceiptData }
+  | { readonly kind: 'label'; readonly templateId: string; readonly data: LabelData; readonly copies: number };
+
+export interface HistoryEntry {
+  readonly id: string;
+  readonly at: string;
+  /** What was printed, e.g. "Receipt" or "Labels: products.csv (batch 2 of 5)". */
+  readonly title: string;
+  readonly kind: 'receipt' | 'labels';
+  readonly copies: number;
+  readonly ok: boolean;
+  readonly error?: string;
+  /** What is needed to print it again (design id and data). Absent for raw data. */
+  readonly payload?: unknown;
+}
+
+const KEY = 'thermelo.history';
+const LIMIT = 50;
+
+/** Browser storage, or null where there is none (for example in tests). */
+function storage(): Storage | null {
+  return typeof localStorage === 'undefined' ? null : localStorage;
+}
+
+export function loadHistory(): HistoryEntry[] {
+  try {
+    const raw = storage()?.getItem(KEY);
+    return raw ? (JSON.parse(raw) as HistoryEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+export function addHistory(entry: Omit<HistoryEntry, 'id' | 'at'>): void {
+  const store = storage();
+  if (!store) return;
+  const next: HistoryEntry = { ...entry, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: new Date().toISOString() };
+  store.setItem(KEY, JSON.stringify([next, ...loadHistory()].slice(0, LIMIT)));
+}
+
+export function clearHistory(): void {
+  storage()?.removeItem(KEY);
+}
