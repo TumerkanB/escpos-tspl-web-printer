@@ -22,19 +22,26 @@ const fitCache = new Map<string, LabelFit>();
  */
 export async function fitLabel(template: LabelTemplate, data: LabelData): Promise<LabelFit> {
   // QR codes need at least 0.3 mm per module to scan reliably on a thermal print.
-  const qrWarnings: string[] = [];
+  const earlyWarnings: string[] = [];
   for (const el of template.elements) {
     if (el.kind !== 'qr') continue;
     const text = el.text ? fill(el.text, { ...data }) : data.qrText ?? '';
     if (!text) continue;
     const modules = qrModuleCount(text);
     const mmPerModule = Math.min(el.w, el.h) / modules;
-    if (mmPerModule < 0.3) qrWarnings.push(`QR code is too dense for its box (${mmPerModule.toFixed(2)} mm per module, 0.3 is the minimum). Make the box bigger or the text shorter.`);
+    if (mmPerModule < 0.3) earlyWarnings.push(`QR code is too dense for its box (${mmPerModule.toFixed(2)} mm per module, 0.3 is the minimum). Make the box bigger or the text shorter.`);
+  }
+  // Barcodes need a clear margin (quiet zone) on both sides, or the scanner cannot find their edges.
+  for (const el of template.elements) {
+    if (el.kind !== 'barcode') continue;
+    if (el.x < 2 || el.x + el.w > template.widthMm - 2) {
+      earlyWarnings.push('Barcode is closer than 2 mm to the label edge. Move it inward so it scans reliably.');
+    }
   }
   const fitting = template.elements.filter(
     (e): e is TextElement => e.kind === 'text' && e.fit === true && (!e.showWhen || Boolean(data[e.showWhen])),
   );
-  if (fitting.length === 0) return { html: renderLabelHtml(template, data), warnings: qrWarnings };
+  if (fitting.length === 0) return { html: renderLabelHtml(template, data), warnings: earlyWarnings };
 
   const key = JSON.stringify([template, data]);
   const cached = fitCache.get(key);
@@ -64,7 +71,7 @@ export async function fitLabel(template: LabelTemplate, data: LabelData): Promis
   } finally {
     host.remove();
   }
-  const result: LabelFit = { html: renderLabelHtml(template, data, sizes), warnings: [...warnings, ...qrWarnings] };
+  const result: LabelFit = { html: renderLabelHtml(template, data, sizes), warnings: [...warnings, ...earlyWarnings] };
   // Evict the oldest entry when full (Map keeps insertion order).
   if (fitCache.size >= FIT_CACHE_LIMIT) fitCache.delete(fitCache.keys().next().value as string);
   fitCache.set(key, result);

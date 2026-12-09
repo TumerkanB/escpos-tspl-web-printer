@@ -2,13 +2,18 @@
  * Embedded use: another app (for example a point-of-sale app) puts this tool in an iframe with
  * `allow="usb"` and sends it print requests with postMessage. The tool answers each request.
  *
- * Only pages whose origin the user has trusted (Settings → Embedded use) can print, and printing
- * uses the printer that this page is already connected to: connecting needs a click here.
+ * Only pages whose origin the user has trusted (Settings → Embedded use) can print. Each request
+ * goes to the default printer for its role (receipt or label), or to the printer named by its
+ * `printer` id. Printers must already be connected in this window: connecting needs a click here.
  */
 import { drawLabel, drawReceipt } from '../render/draw';
 import type { LabelData, LabelTemplate } from '../render/labels';
 import type { ReceiptData, ReceiptTemplate } from '../render/receipts';
 import type { ThermalPrinter } from '../printing/printer';
+import { CloneError } from '../printing/errors';
+
+/** Chooses the printer for a role, or the one with this id. Null when there is none. */
+export type PrinterFor = (role: 'label' | 'receipt', id?: string) => ThermalPrinter | null;
 
 export const CHANNEL = 'thermelo';
 
@@ -19,6 +24,8 @@ export type BridgeRequest = (
 ) & {
   /** Must match the shared secret set in the tool, when one is set. */
   token?: string;
+  /** Which printer to use, by the id shown on the Printers page. Optional: the default is used. */
+  printer?: string;
 };
 
 export interface BridgeResult {
@@ -27,6 +34,8 @@ export interface BridgeResult {
   readonly type: 'result';
   readonly ok: boolean;
   readonly error?: string;
+  /** Set when the job printed but a copy on a clone printer did not. Do not send the job again. */
+  readonly warning?: string;
   readonly connected?: boolean;
   readonly deviceName?: string | null;
 }
@@ -43,6 +52,7 @@ export function validateRequest(data: unknown): string | null {
   if (typeof r.id !== 'string' || r.id.length === 0 || r.id.length > 64) return 'The request needs an id of 1 to 64 characters.';
   if (r.type === 'status') return null;
   if (r.templateId !== undefined && typeof r.templateId !== 'string') return 'templateId must be text.';
+  if (r.printer !== undefined && (typeof r.printer !== 'string' || r.printer.length > 64)) return 'printer must be the id of a printer, as text.';
   if (r.type === 'print-receipt') {
     if (!r.receipt || typeof r.receipt !== 'object') return 'print-receipt needs a receipt object.';
     const receipt = r.receipt as Record<string, unknown>;
@@ -65,7 +75,7 @@ export function validateRequest(data: unknown): string | null {
 }
 
 export interface BridgeOptions {
-  readonly printer: ThermalPrinter;
+  readonly printerFor: PrinterFor;
   /** Asks the cashier before an embedded request prints. */
   readonly confirm?: (origin: string, type: string) => boolean;
   readonly labelTemplates: () => LabelTemplate[];
@@ -87,26 +97,41 @@ export function startBridge(options: BridgeOptions): () => void {
   };
 
   const handle = async (request: BridgeRequest): Promise<Omit<BridgeResult, 'channel' | 'id' | 'type' | 'ok'> & { ok: boolean }> => {
-    const { printer } = options;
     if (request.type === 'status') {
-      return { ok: true, connected: printer.connected, deviceName: printer.deviceName };
+      const any = options.printerFor('receipt') ?? options.printerFor('label');
+      return { ok: true, connected: any?.connected ?? false, deviceName: any?.deviceName ?? null };
     }
-    if (!printer.connected && !(await printer.reconnect())) {
-      return { ok: false, error: 'The printer is not connected in this window. Open the tool and connect the printer first.' };
+    const role = request.type === 'print-receipt' ? 'receipt' : 'label';
+    const printer = options.printerFor(role, request.printer);
+    if (!printer) {
+      return { ok: false, error: request.printer ? `No printer with id "${request.printer}" is set up in the tool.` : `No ${role} printer is set up in the tool. Add one on the Printers page.` };
     }
+    // No automatic reconnect here: with several printers, "the first one the browser remembers" could be the wrong one.
+    if (!printer.connected) {
+      return { ok: false, error: `The ${role} printer is not connected in this window. Open the tool and connect it on the Printers page.` };
+    }
+    // A failed clone is only a warning: answering "not ok" would make the host print the job twice.
+    const send = async (job: Promise<void>): Promise<{ ok: boolean; warning?: string }> => {
+      try {
+        await job;
+        return { ok: true };
+      } catch (err) {
+        if (err instanceof CloneError) return { ok: true, warning: err.message };
+        throw err;
+      }
+    };
     if (request.type === 'print-receipt') {
       const template = pick(options.receiptTemplates(), request.templateId);
       if (!template) return { ok: false, error: `Receipt design "${request.templateId}" was not found.` };
-      await printer.printReceipt(await drawReceipt(template, request.receipt));
-      return { ok: true };
+      return send(printer.printReceipt(await drawReceipt(template, request.receipt)));
     }
     const template = pick(options.labelTemplates(), request.templateId);
     if (!template) return { ok: false, error: `Label design "${request.templateId}" was not found.` };
     const copies = Math.max(1, Math.floor(request.copies ?? 1));
     const canvases: HTMLCanvasElement[] = [];
     for (const label of request.labels) canvases.push(await drawLabel(template, label));
-    await printer.printLabels(canvases.flatMap((c) => Array(copies).fill(c) as HTMLCanvasElement[]));
-    return { ok: true };
+    // The printer repeats each label itself, so copies do not multiply the data sent.
+    return send(printer.printLabels(canvases, copies));
   };
 
   const onMessage = (event: MessageEvent) => {

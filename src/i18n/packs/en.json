@@ -20,5 +20,6 @@
   "app.group.print": "Print",
   "app.group.design": "Design",
   "app.group.history": "History",
-  "app.group.setup": "Setup"
+  "app.group.setup": "Setup",
+  "app.tab.printers": "Printers"
 }

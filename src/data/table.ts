@@ -1,4 +1,5 @@
 import readXlsxFile from 'read-excel-file/browser';
+import { ean13Checksum, ean8Checksum } from '../render/barcode';
 import type { LabelData } from '../render/labels';
 
 /** A table read from a spreadsheet or CSV file: the first row holds the column titles. */
@@ -25,7 +26,7 @@ export async function readTable(file: File): Promise<Table> {
 export function parseCsv(text: string): string[][] {
   const firstLine = text.split(/\r?\n/, 1)[0] ?? '';
   // Whichever of comma, semicolon or tab the first line uses most.
-  const counts = [',', ';', '	'].map((d) => [d, firstLine.split(d).length - 1] as const);
+  const counts = [',', ';', '\t'].map((d) => [d, firstLine.split(d).length - 1] as const);
   const delimiter = counts.reduce((best, c) => (c[1] > best[1] ? c : best), counts[0]!)[0];
   const rows: string[][] = [];
   let row: string[] = [];
@@ -106,6 +107,10 @@ export function validateLabel(data: LabelData): string[] {
   if (data.barcode && /^\d+$/.test(data.barcode) && data.barcode.length !== 12 && data.barcode.length !== 13 && data.barcode.length !== 8) {
     problems.push(`barcode "${data.barcode}" is not an EAN length (8, 12 or 13 digits)`);
   }
+  const wrongCheckDigit =
+    (/^\d{13}$/.test(data.barcode ?? '') && ean13Checksum(data.barcode!) !== Number(data.barcode![12])) ||
+    (/^\d{8}$/.test(data.barcode ?? '') && ean8Checksum(data.barcode!) !== Number(data.barcode![7]));
+  if (wrongCheckDigit) problems.push(`barcode "${data.barcode}" has a wrong check digit`);
   if (data.price !== undefined && data.price !== '' && !/^\d+(\.\d{2})?$/.test(data.price)) problems.push(`price "${data.price}" is not a number`);
   return problems;
 }
@@ -174,8 +179,8 @@ export function withSerials(labels: readonly LabelData[], start: number, step: n
 }
 
 /**
- * The rows whose price changed between an old and a new file, matched by a key column. Returns
- * the new rows (as labels) with their old price shown as "old price".
+ * The rows whose price changed between an old and a new file, matched by a key column, as labels
+ * that show the old price. The filter and the copies column work as they do in rowsToLabels.
  */
 export function priceChanges(
   previous: Table,
@@ -183,28 +188,30 @@ export function priceChanges(
   keyColumn: string,
   priceColumn: string,
   map: ColumnMap,
-): LabelData[] {
+  defaultCopies = 1,
+  filter?: RowFilter,
+): RowsResult {
+  const result: RowsResult = { labels: [], copies: [], issues: [] };
   const priceIndexOld = previous.headers.indexOf(priceColumn);
   const keyIndexOld = previous.headers.indexOf(keyColumn);
   const keyIndexNew = current.headers.indexOf(keyColumn);
   const priceIndexNew = current.headers.indexOf(priceColumn);
-  if (keyIndexOld < 0 || keyIndexNew < 0 || priceIndexOld < 0 || priceIndexNew < 0) return [];
+  if (keyIndexOld < 0 || keyIndexNew < 0 || priceIndexOld < 0 || priceIndexNew < 0) return result;
   const oldPrices = new Map<string, string>();
   for (const row of previous.rows) oldPrices.set((row[keyIndexOld] ?? '').trim(), formatPrice(row[priceIndexOld] ?? '') ?? '');
-  const changed: Table = {
-    headers: current.headers,
-    rows: current.rows.filter((row) => {
-      const key = (row[keyIndexNew] ?? '').trim();
-      const before = oldPrices.get(key);
-      const now = formatPrice(row[priceIndexNew] ?? '') ?? '';
-      return before !== undefined && before !== now;
-    }),
-  };
-  const { labels } = rowsToLabels(changed, map);
-  return labels.map((label, i) => {
-    const key = (changed.rows[i]?.[keyIndexNew] ?? '').trim();
-    return { ...label, oldPrice: oldPrices.get(key) || undefined };
+  current.rows.forEach((row, i) => {
+    const key = (row[keyIndexNew] ?? '').trim();
+    const before = oldPrices.get(key);
+    if (!key || before === undefined || before === (formatPrice(row[priceIndexNew] ?? '') ?? '')) return;
+    // One row at a time, so a skipped row can never shift another row's old price.
+    const one = rowsToLabels({ headers: current.headers, rows: [row] }, map, defaultCopies, filter);
+    for (const issue of one.issues) result.issues.push({ row: i + 1, message: issue.message });
+    one.labels.forEach((label, j) => {
+      result.labels.push({ ...label, oldPrice: before || undefined });
+      result.copies.push(one.copies[j]!);
+    });
   });
+  return result;
 }
 
 /** "1.234,50" or "1,234.50" or "187.5" -> "187.50". Unparseable values become undefined. */

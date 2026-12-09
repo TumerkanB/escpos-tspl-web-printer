@@ -1,3 +1,4 @@
+import { CloneError } from './errors';
 import { bumpCounter } from './counters';
 import { addHistory } from '../data/history';
 import { escPosRasterJob } from './escpos';
@@ -80,12 +81,36 @@ export function loadSettings(): PrinterSettings {
   try {
     const raw = typeof localStorage === 'undefined' ? null : localStorage.getItem(SETTINGS_KEY);
     if (!raw) return DEFAULT_SETTINGS;
-    const saved = JSON.parse(raw) as Partial<PrinterSettings>;
+    const saved: unknown = JSON.parse(raw);
     // Version 1 had no version field; its values carry over unchanged.
-    return { ...DEFAULT_SETTINGS, ...saved, version: SETTINGS_VERSION };
+    return sanitizeSettings(saved);
   } catch {
     return DEFAULT_SETTINGS;
   }
+}
+
+/** Settings from storage or an imported file, keeping only values of the right type. */
+export function sanitizeSettings(raw: unknown): PrinterSettings {
+  const source = (raw && typeof raw === 'object' ? raw : {}) as Record<string, unknown>;
+  const out: Record<string, unknown> = { ...DEFAULT_SETTINGS };
+  for (const [key, fallback] of Object.entries(DEFAULT_SETTINGS)) {
+    const value = source[key];
+    if (typeof value === typeof fallback && (typeof value !== 'number' || Number.isFinite(value))) out[key] = value;
+  }
+  out.paperMm = out.paperMm === 80 ? 80 : 58;
+  out.version = SETTINGS_VERSION;
+  return out as unknown as PrinterSettings;
+}
+
+/** Keeps a typed value inside what the printer accepts. */
+const clamp = (value: number, min: number, max: number) => Math.min(max, Math.max(min, value));
+
+/** One transfer sequence at a time per USB device, even when two saved printers are the same device. */
+const deviceQueues = new WeakMap<UsbDevice, Promise<unknown>>();
+function onDevice<T>(device: UsbDevice, task: () => Promise<T>): Promise<T> {
+  const next = (deviceQueues.get(device) ?? Promise.resolve()).then(task, task);
+  deviceQueues.set(device, next.catch(() => undefined));
+  return next;
 }
 
 export function saveSettings(settings: PrinterSettings): void {
@@ -105,6 +130,12 @@ export const CASH_DRAWER_COMMAND = new Uint8Array([0x1b, 0x70, 0x00, 0x19, 0xfa]
  * printer itself must be in the matching mode. All USB traffic goes through one queue, so a
  * status read never runs at the same time as a print.
  */
+/** A printer that receives copies of a job, with its name for messages. */
+export interface MirrorTarget {
+  readonly name: string;
+  readonly printer: ThermalPrinter;
+}
+
 export class ThermalPrinter {
   private device: UsbDevice | null = null;
   private endpoints: PrinterEndpoints | null = null;
@@ -125,8 +156,22 @@ export class ThermalPrinter {
   }
 
   set settings(value: PrinterSettings) {
+    this.applySettings(value);
+    if (this.onSettingsChange) this.onSettingsChange(value);
+    else saveSettings(value);
+  }
+
+  /** Sets the value without saving it anywhere (used by the hub, which saves it itself). */
+  applySettings(value: PrinterSettings): void {
     this.settingsValue = value;
-    saveSettings(value);
+  }
+
+  /** Called when the settings change, so the owner (the printer hub) can save them. */
+  onSettingsChange: ((value: PrinterSettings) => void) | null = null;
+
+  /** The USB device in use, so the hub can tell when two saved printers are the same one. */
+  get usbDevice(): UsbDevice | null {
+    return this.device;
   }
 
   get connected(): boolean {
@@ -180,36 +225,76 @@ export class ThermalPrinter {
 
   /** Receipt: `canvas` is drawn at the roll's printable width and sent as ESC/POS. */
   async printReceipt(canvas: HTMLCanvasElement, title = 'Receipt', payload?: unknown): Promise<void> {
+    await this.sendReceipt(canvas, title, payload);
+    await this.toClones((clone) => clone.sendReceipt(canvas, title, payload));
+  }
+
+  /** Printers this one is cloned to: the same job goes to each of them at the same time. */
+  mirrorsOf: () => MirrorTarget[] = () => [];
+
+  /** Sends to every clone. Each clone draws to its own paper or label size. Failures are reported together. */
+  private async toClones(send: (printer: ThermalPrinter) => Promise<void>): Promise<void> {
+    const failures: string[] = [];
+    await Promise.all(
+      this.mirrorsOf().map(async (target) => {
+        try {
+          await send(target.printer);
+        } catch (err) {
+          failures.push(`${target.name}: ${err instanceof Error ? err.message : String(err)}`);
+        }
+      }),
+    );
+    if (failures.length > 0) throw new CloneError(`Printed here, but a copy did not print. ${failures.join('; ')}`);
+  }
+
+  private async sendReceipt(canvas: HTMLCanvasElement, title: string, payload?: unknown): Promise<void> {
     const image = canvasToMono(fitToHead(canvas, receiptWidthDots(this.settings.paperMm)), 190, this.settings.ditherImages);
     const { feedLines, cutAfterReceipt } = this.settings;
-    await this.run(escPosRasterJob(image, { feedLines, cut: cutAfterReceipt }), { kind: 'receipt', title, copies: 1, payload });
+    const job = escPosRasterJob(image, { feedLines: clamp(Math.round(feedLines), 0, 12), cut: cutAfterReceipt });
+    await this.run(job, { kind: 'receipt', title, copies: 1, payload });
   }
 
   /** Labels: each canvas is one label at its full height, fitted to the head, sent as TSPL. */
   async printLabels(canvases: readonly HTMLCanvasElement[], copies = 1, title = 'Labels', payload?: unknown): Promise<void> {
+    await this.sendLabels(canvases, copies, title, payload);
+    await this.toClones((clone) => clone.sendLabels(canvases, copies, title, payload));
+  }
+
+  private async sendLabels(canvases: readonly HTMLCanvasElement[], copies: number, title: string, payload?: unknown): Promise<void> {
     const s = this.settings;
-    const headDots = s.headWidthMm * DOTS_PER_MM;
+    const headDots = Math.round(clamp(s.headWidthMm, 8, 120) * DOTS_PER_MM);
+    const labelHeightMm = clamp(s.labelHeightMm, 5, 300);
     const images: MonoImage[] = canvases.map((c) =>
       canvasToMono(
         fitToHead(c, headDots, {
           offsetXDots: s.labelOffsetXMm * DOTS_PER_MM,
           offsetYDots: s.labelOffsetYMm * DOTS_PER_MM,
-          heightDots: s.labelHeightMm * DOTS_PER_MM,
+          heightDots: Math.round(labelHeightMm * DOTS_PER_MM),
         }),
         190,
         s.ditherImages,
       ),
     );
     const job = tsplLabelJob(images, {
-      widthMm: s.labelWidthMm,
-      heightMm: s.labelHeightMm,
-      gapMm: s.labelGapMm,
+      widthMm: clamp(s.labelWidthMm, 8, 120),
+      heightMm: labelHeightMm,
+      gapMm: clamp(s.labelGapMm, 0, 20),
       rotate180: s.labelRotate180,
       copies,
-      density: s.density,
-      speed: s.speed,
+      density: clamp(Math.round(s.density), 0, 15),
+      speed: clamp(Math.round(s.speed), 1, 6),
     });
     await this.run(job, { kind: 'labels', title, copies: canvases.length * copies, payload });
+  }
+
+  /** Feeds one label without printing it, to load or check the roll (TSPL FORMFEED). */
+  async feedLabel(): Promise<void> {
+    await this.run(new TextEncoder().encode('FORMFEED\r\n'), { kind: 'labels', title: 'Feed one label', copies: 0 });
+  }
+
+  /** Full cut of the receipt paper, for printers with a cutter (ESC/POS GS V 0). */
+  async cutPaper(): Promise<void> {
+    await this.run(new Uint8Array([0x1d, 0x56, 0x00]), { kind: 'receipt', title: 'Cut paper', copies: 0 });
   }
 
   /** Opens the cash drawer connected to the receipt printer. */
@@ -229,20 +314,22 @@ export class ThermalPrinter {
   async readStatus(): Promise<PrinterStatus> {
     return this.enqueue(async () => {
       const device = this.requireDevice();
-      const endpoints = await this.open(device);
-      if (endpoints.in === undefined) {
-        this.lastStatusValue = decodeStatus(null, null, null);
+      return onDevice(device, async () => {
+        const endpoints = await this.open(device);
+        if (endpoints.in === undefined) {
+          this.lastStatusValue = decodeStatus(null, null, null);
+          return this.lastStatusValue;
+        }
+        const answers: Array<number | null> = [];
+        for (const command of [STATUS_COMMANDS.printer, STATUS_COMMANDS.offline, STATUS_COMMANDS.paper]) {
+          await writeChunks(device, endpoints.out, command);
+          const bytes = await readBytes(device, endpoints.in, 1);
+          answers.push(bytes.length > 0 ? bytes[0]! : null);
+        }
+        this.lastRawValue = answers;
+        this.lastStatusValue = decodeStatus(answers[0]!, answers[1]!, answers[2]!);
         return this.lastStatusValue;
-      }
-      const answers: Array<number | null> = [];
-      for (const command of [STATUS_COMMANDS.printer, STATUS_COMMANDS.offline, STATUS_COMMANDS.paper]) {
-        await writeChunks(device, endpoints.out, command);
-        const bytes = await readBytes(device, endpoints.in, 1);
-        answers.push(bytes.length > 0 ? bytes[0]! : null);
-      }
-      this.lastRawValue = answers;
-      this.lastStatusValue = decodeStatus(answers[0]!, answers[1]!, answers[2]!);
-      return this.lastStatusValue;
+      });
     });
   }
 
@@ -282,9 +369,11 @@ export class ThermalPrinter {
         return;
       }
       const device = this.requireDevice();
-      const endpoints = await this.open(device);
       try {
-        await writeChunks(device, endpoints.out, bytes);
+        await onDevice(device, async () => {
+          const endpoints = await this.open(device);
+          await writeChunks(device, endpoints.out, bytes);
+        });
         // Cash drawer and raw commands have no copies and are not counted.
         if (info.copies > 0 && (info.kind === 'receipt' || info.kind === 'labels')) bumpCounter(info.kind === 'receipt' ? 'receipt' : 'labels', info.copies);
         addHistory({ ...info, ok: true });

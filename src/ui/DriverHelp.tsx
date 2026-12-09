@@ -15,7 +15,7 @@ export function DriverHelp() {
         </li>
         <li>Turn the printer on and connect it with USB.</li>
         <li>In Zadig open <b>Options → List All Devices</b>.</li>
-        <li>Choose your printer in the list (for a PT260 the ID is <code>28E9 0289</code>).</li>
+        <li>Choose your printer in the list (the PT260 used for this project has the ID <code>28E9 0289</code>).</li>
         <li>Set the driver to <b>WinUSB</b> and click <b>Replace Driver</b>. Wait for "installed successfully".</li>
         <li>Come back here, click <b>Connect printer</b> and pick the printer.</li>
       </ol>

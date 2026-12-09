@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import type { ThermalPrinter } from '../printing/printer';
 import { drawLabel, drawReceipt } from '../render/draw';
-import { renderLabelHtml, type LabelTemplate } from '../render/labels';
+import { labelSizeWarning, renderLabelHtml, type LabelTemplate } from '../render/labels';
 import { renderReceiptHtml, type ReceiptData, type ReceiptTemplate } from '../render/receipts';
 import { loadReceiptTemplates } from '../data/store';
 import { parseReceiptJson, SAMPLE_RECEIPT_JSON } from '../data/receipt-json';
@@ -185,7 +185,14 @@ function QuickLabel({
       </div>
     </Section>
       }
-      right={<Section title="Preview"><HtmlPreview html={html} zoom={3} /></Section>}
+      right={
+        <Section title="Preview">
+          <HtmlPreview html={html} zoom={3} />
+          {template && labelSizeWarning(template, printer.settings) && (
+            <p className="warning">{labelSizeWarning(template, printer.settings)}</p>
+          )}
+        </Section>
+      }
     />
   );
 }

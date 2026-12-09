@@ -1,3 +1,5 @@
+import { CloneError } from './errors';
+
 /** One label to print. `copies` is how many times it is printed. */
 export interface LabelJobItem {
   readonly draw: () => Promise<HTMLCanvasElement>;
@@ -85,6 +87,8 @@ export class LabelJob {
   /** Stops for good after the current batch. */
   cancel(): void {
     this.stopRequested = true;
+    // A paused or failed job has no loop to notice the request, so it is cancelled here.
+    if (!this.running && this.state.status !== 'done') this.set({ status: 'cancelled' });
   }
 
   private set(next: Partial<JobState>): void {
@@ -96,7 +100,9 @@ export class LabelJob {
   private async printWithRetry(canvases: HTMLCanvasElement[], title: string): Promise<void> {
     try {
       await this.sink.printLabels(canvases, 1, title);
-    } catch {
+    } catch (err) {
+      // The batch printed here and only a clone failed: sending it again would print it twice.
+      if (err instanceof CloneError) throw err;
       await new Promise((resolve) => setTimeout(resolve, RETRY_DELAY_MS));
       await this.sink.printLabels(canvases, 1, `${title} (retry)`);
     }
@@ -125,7 +131,12 @@ export class LabelJob {
         const canvases: HTMLCanvasElement[] = [];
         for (const draw of slice) canvases.push(await draw());
         const batchNo = Math.floor(start / this.batchSize) + 1;
-        await this.printWithRetry(canvases, `${this.state.title} (batch ${batchNo} of ${batches})`);
+        try {
+          await this.printWithRetry(canvases, `${this.state.title} (batch ${batchNo} of ${batches})`);
+        } catch (err) {
+          if (err instanceof CloneError) this.set({ done: start + slice.length });
+          throw err;
+        }
         const done = start + slice.length;
         const printedThisRun = done - doneAtStart;
         const perLabel = (Date.now() - runStart) / 1000 / printedThisRun;

@@ -5,25 +5,39 @@ import { loadLabelTemplates } from '../data/store';
 import { drawLabel, drawReceipt } from '../render/draw';
 import { Section, Split } from './shared';
 import { downloadBlob } from './download';
-import type { Notify } from './types';
+import { toCsv } from '../data/csv';
+import type { Notify, OutputMode } from './types';
 
 /** What was sent to the printer, newest first. Pick a row to see its details and print it again. */
-export function HistoryPanel({ printer, notify }: { printer: ThermalPrinter; notify: Notify }) {
-  const [entries, setEntries] = useState<HistoryEntry[]>(loadHistory);
+export function HistoryPanel({
+  printers,
+  notify,
+  mode,
+}: {
+  printers: { label: ThermalPrinter; receipt: ThermalPrinter };
+  notify: Notify;
+  mode: OutputMode;
+}) {
+  const [all, setEntries] = useState<HistoryEntry[]>(loadHistory);
+  // Only the jobs of the current mode are listed.
+  const entries = all.filter((e) => (e.kind === 'receipt') === (mode === 'receipt'));
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const selected = entries.find((e) => e.id === selectedId) ?? null;
   const lastRepeatable = entries.find((e) => e.payload) ?? null;
+  // A receipt is reprinted on the receipt printer, a label on the label printer.
+  const targetFor = (entry: HistoryEntry) =>
+    (entry.payload as ReprintPayload | undefined)?.kind === 'receipt' ? printers.receipt : printers.label;
 
   const reprint = async (entry: HistoryEntry) => {
     const payload = entry.payload as ReprintPayload | undefined;
     if (!payload) return;
     try {
       if (payload.kind === 'receipt') {
-        await printer.printReceipt(await drawReceipt(payload.template, payload.data), entry.title, payload);
+        await printers.receipt.printReceipt(await drawReceipt(payload.template, payload.data), entry.title, payload);
       } else {
         const template = loadLabelTemplates().find((t) => t.id === payload.templateId);
         if (!template) throw new Error('The label design of this job no longer exists.');
-        await printer.printLabels([await drawLabel(template, payload.data)], payload.copies, entry.title, payload);
+        await printers.label.printLabels([await drawLabel(template, payload.data)], payload.copies, entry.title, payload);
       }
       notify('Sent to the printer again.', 'ok');
       setEntries(loadHistory());
@@ -48,7 +62,7 @@ export function HistoryPanel({ printer, notify }: { printer: ThermalPrinter; not
               }}
               disabled={entries.length === 0}
             >
-              Clear history
+              Clear all history
             </button>
             <button onClick={() => setEntries(loadHistory())}>Refresh</button>
             <button
@@ -56,13 +70,12 @@ export function HistoryPanel({ printer, notify }: { printer: ThermalPrinter; not
               onClick={() => {
                 const header = ['Time', 'Type', 'What', 'Copies', 'Result', 'Error'];
                 const rows = entries.map((e) => [new Date(e.at).toISOString(), e.kind, e.title, String(e.copies), e.ok ? 'Sent' : 'Failed', e.error ?? '']);
-                const csv = [header, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-                downloadBlob(new Blob([csv], { type: 'text/csv' }), 'print-history.csv');
+                downloadBlob(new Blob([toCsv([header, ...rows])], { type: 'text/csv' }), 'print-history.csv');
               }}
             >
               Export CSV
             </button>
-            <button disabled={!printer.connected || !lastRepeatable} onClick={() => lastRepeatable && void reprint(lastRepeatable)}>
+            <button disabled={!lastRepeatable || !targetFor(lastRepeatable).connected} onClick={() => lastRepeatable && void reprint(lastRepeatable)}>
               Repeat last job
             </button>
           </div>
@@ -113,7 +126,7 @@ export function HistoryPanel({ printer, notify }: { printer: ThermalPrinter; not
                 <dd className={selected.ok ? 'ok-text' : 'error-text'}>{selected.ok ? 'Sent' : `Failed: ${selected.error ?? ''}`}</dd>
               </dl>
               <div className="row">
-                <button className="primary" disabled={!selectedPayload || !printer.connected} onClick={() => void reprint(selected)}>
+                <button className="primary" disabled={!selectedPayload || !selected || !targetFor(selected).connected} onClick={() => void reprint(selected)}>
                   Print again
                 </button>
               </div>

@@ -5,6 +5,9 @@ import { downloadBlob } from './download';
 import { DriverHelp } from './DriverHelp';
 import { currentLanguage, languages, setLanguage, t } from '../i18n';
 import { deleteProfile, loadProfiles, saveProfile } from '../data/profiles';
+import { clearErrors, loadErrors } from '../data/errorlog';
+import { diagnosticsText } from '../data/diagnostics';
+import { isWebUsbSupported } from '../printing/usb';
 import { Field, HtmlPreview, Section, Split, SubTabs } from './shared';
 import { LABEL_TEMPLATES, RECEIPT_TEMPLATES, SAMPLE_LABEL, SAMPLE_RECEIPT } from '../data/defaults';
 import { renderLabelHtml } from '../render/labels';
@@ -28,7 +31,33 @@ export function SettingsPanel({
   const [draft, setDraft] = useState(settings);
   const [profileName, setProfileName] = useState('');
   const [profiles, setProfiles] = useState(loadProfiles);
-  const set = <K extends keyof PrinterSettings>(key: K, value: PrinterSettings[K]) => setDraft({ ...draft, [key]: value });
+  const [errors, setErrors] = useState(loadErrors);
+
+  const copyDiagnostics = async () => {
+    const text = diagnosticsText({
+      appVersion: 'Thermelo 0.1.0',
+      browser: navigator.userAgent,
+      webUsb: isWebUsbSupported(),
+      connected: printer.connected,
+      deviceName: printer.deviceName,
+      settings: printer.settings,
+      errors,
+    });
+    try {
+      await navigator.clipboard.writeText(text);
+      notify('Diagnostics copied. Paste them into your message to support.', 'ok');
+    } catch {
+      notify('Could not copy automatically. Select the text in the error list instead.', 'error');
+    }
+  };
+  const set = <K extends keyof PrinterSettings>(key: K, value: PrinterSettings[K]) => {
+    // Changing the printer's settings mid-batch would change the output halfway through.
+    if (printer.busy) {
+      notify('Settings are locked while a print runs. Change them when it finishes.', 'info');
+      return;
+    }
+    setDraft({ ...draft, [key]: value });
+  };
   // An empty number field is ignored, so clearing it while typing does not jump to 0.
   const num = (key: keyof PrinterSettings) => (e: { target: { value: string } }) => {
     if (e.target.value.trim() !== '') set(key, Number(e.target.value) as never);
@@ -64,7 +93,7 @@ export function SettingsPanel({
 
   const receiptHtml = useMemo(
     () => renderReceiptHtml({ ...RECEIPT_TEMPLATES[0]!, paperMm: draft.paperMm === 80 ? 80 : 58 }, SAMPLE_RECEIPT),
-    [draft.paperMm],
+    [draft.paperMm, settings.decimalComma],
   );
   const labelHtml = useMemo(
     () => renderLabelHtml({ ...LABEL_TEMPLATES[0]!, widthMm: draft.labelWidthMm, heightMm: draft.labelHeightMm }, SAMPLE_LABEL),
@@ -136,9 +165,6 @@ export function SettingsPanel({
         </label>
         <label className="check">
           <input type="checkbox" checked={draft.decimalComma} onChange={(e) => set('decimalComma', e.target.checked)} /> Decimal comma (1234,50) in printed numbers
-        </label>
-        <label className="check">
-          <input type="checkbox" checked={draft.sharedPrinter} onChange={(e) => set('sharedPrinter', e.target.checked)} /> One printer for receipts and labels
         </label>
         <label className="check">
           <input type="checkbox" checked={draft.dryRun} onChange={(e) => set('dryRun', e.target.checked)} /> Dry run: build and record jobs, send nothing to the printer
@@ -228,7 +254,7 @@ export function SettingsPanel({
         { id: 'backup', label: 'Backup & driver', content: <>
       <Section title="Backup and restore">
         <p className="hint">
-          Saves the settings, your own label and receipt designs, and the trusted sites to one file. The shared secret is
+          Saves the printers, settings, profiles, your own designs and the trusted sites to one file. The shared secret is
           never included: set it again after a restore.
         </p>
         <div className="row">
@@ -238,6 +264,36 @@ export function SettingsPanel({
             <input type="file" accept="application/json,.json" onChange={(e) => void importBackup(e.target.files?.[0])} />
           </label>
         </div>
+      </Section>
+
+      <Section title="Support">
+        <p className="hint">
+          Copies a summary for support: browser, printer name, settings and the last errors. Passwords and shared secrets are never
+          included.
+        </p>
+        <div className="row">
+          <button onClick={() => void copyDiagnostics()}>Copy diagnostics</button>
+          <button
+            disabled={errors.length === 0}
+            onClick={() => {
+              clearErrors();
+              setErrors([]);
+            }}
+          >
+            Clear error log
+          </button>
+        </div>
+        {errors.length === 0 ? (
+          <p className="hint">No errors recorded.</p>
+        ) : (
+          <ul>
+            {errors.map((e) => (
+              <li key={`${e.at}-${e.message}`}>
+                <small>{new Date(e.at).toLocaleString()}</small> {e.message}
+              </li>
+            ))}
+          </ul>
+        )}
       </Section>
 
       <DriverHelp />

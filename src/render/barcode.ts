@@ -39,8 +39,58 @@ export function ean13Checksum(digits12: string): number {
  */
 export function normalizeEan13(input: string | null | undefined, fallback = '100001'): string {
   const digits = (input ?? '').replace(/\D/g, '');
-  const seed12 = digits.length === 13 || digits.length === 12 ? digits.slice(0, 12) : `20${(digits || fallback).padStart(10, '0').slice(-10)}`;
+  const seed12 =
+    digits.length === 13 || digits.length === 12
+      ? digits.slice(0, 12)
+      : `20${(digits || fallback.replace(/\D/g, '')).padStart(10, '0').slice(-10)}`;
   return `${seed12}${ean13Checksum(seed12)}`;
+}
+
+/** Check digit for the first 7 digits of an EAN-8. */
+export function ean8Checksum(digits7: string): number {
+  let sum = 0;
+  for (let i = 0; i < 7; i++) sum += Number(digits7[i] ?? 0) * (i % 2 === 0 ? 3 : 1);
+  return (10 - (sum % 10)) % 10;
+}
+
+/** The 67 modules of an EAN-8 (guards included). */
+export function ean8Modules(ean8: string): string {
+  let out = '101';
+  for (let i = 0; i < 4; i++) out += L[Number(ean8[i])];
+  out += '01010';
+  for (let i = 4; i < 8; i++) out += R[Number(ean8[i])];
+  return out + '101';
+}
+
+export interface Barcode {
+  readonly modules: string;
+  /** The digits or text printed under the bars. */
+  readonly text: string;
+}
+
+/**
+ * The barcode for a product's barcode field. A number the product already has is printed exactly:
+ * EAN-8, EAN-13 or UPC-A when its check digit is right, otherwise Code 128. Only a product with no
+ * barcode gets an in-store EAN-13 made from its numeric code.
+ */
+export function productBarcode(barcode: string | undefined, code: string): Barcode {
+  const raw = (barcode ?? '').trim();
+  const code128 = (value: string): Barcode => ({ modules: code128Modules(value), text: value });
+  const ean13 = (value: string): Barcode => ({
+    modules: ean13Modules(value),
+    text: `${value[0]} ${value.slice(1, 7)} ${value.slice(7)}`,
+  });
+  if (!raw) return /^\d*$/.test(code) ? ean13(normalizeEan13('', code || undefined)) : code128(code);
+  if (/^\d{13}$/.test(raw)) return ean13Checksum(raw) === Number(raw[12]) ? ean13(raw) : code128(raw);
+  if (/^\d{12}$/.test(raw)) {
+    // UPC-A is an EAN-13 with a leading zero; 12 digits without a valid check digit still lack one.
+    const upc = ean13Checksum(`0${raw}`) === Number(raw[11]);
+    return ean13(upc ? `0${raw}` : normalizeEan13(raw));
+  }
+  if (/^\d{8}$/.test(raw) && ean8Checksum(raw) === Number(raw[7])) {
+    return { modules: ean8Modules(raw), text: `${raw.slice(0, 4)} ${raw.slice(4)}` };
+  }
+  return code128(raw);
 }
 
 /** The 95 modules of an EAN-13 (guards included). */

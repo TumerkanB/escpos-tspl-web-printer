@@ -16,7 +16,7 @@ export const LABEL_55X25: LabelTemplate = {
     { id: 'discount', kind: 'text', x: 30, y: 3.6, w: 16.5, h: 2.2, text: '{discount}', fontMm: 1.8, bold: true, align: 'right', showWhen: 'discount' },
     { id: 'oldprice', kind: 'text', x: 26, y: 6.0, w: 20.5, h: 2, text: '{oldPrice} {currency}', fontMm: 1.8, align: 'right', lineThrough: true, showWhen: 'oldPrice' },
     { id: 'price', kind: 'text', x: 24, y: 7.6, w: 22.5, h: 6.4, text: '{price} {currency}', fontMm: 4.8, bold: true, align: 'right', showWhen: 'price' },
-    { id: 'barcode', kind: 'barcode', x: 1.5, y: 14.3, w: 45, h: 9.5 },
+    { id: 'barcode', kind: 'barcode', x: 2, y: 14.3, w: 43, h: 9.5 },
   ],
 };
 
@@ -34,7 +34,7 @@ export const LABEL_50X30: LabelTemplate = {
     { id: 'oldprice', kind: 'text', x: 1.8, y: 10.2, w: 22, h: 2.2, text: '{oldPrice} {currency}', fontMm: 1.9, lineThrough: true, showWhen: 'oldPrice' },
     { id: 'discount', kind: 'text', x: 1.8, y: 12.6, w: 10, h: 2.2, text: '{discount}', fontMm: 1.8, bold: true, showWhen: 'discount' },
     { id: 'price', kind: 'text', x: 18, y: 10, w: 30.2, h: 6.6, text: '{price} {currency}', fontMm: 5.4, bold: true, align: 'right', showWhen: 'price' },
-    { id: 'barcode', kind: 'barcode', x: 1.8, y: 17.4, w: 46.4, h: 10.8 },
+    { id: 'barcode', kind: 'barcode', x: 2, y: 17.4, w: 44, h: 10.8 },
   ],
 };
 
@@ -50,7 +50,7 @@ function sizeTemplate(id: string, name: string, widthMm: number, heightMm: numbe
       { id: 'name', kind: 'text', x: 1.5, y: 1, w, h: heightMm * 0.3, text: '{name}', fontMm: Math.max(1.8, heightMm / 12), bold: true, maxLines: 2 },
       { id: 'code', kind: 'text', x: 1.5, y: heightMm * 0.36, w, h: 2.4, text: '#{code}', fontMm: 1.6, mono: true },
       { id: 'price', kind: 'text', x: 1.5, y: heightMm * 0.48, w, h: heightMm * 0.2, text: '{price} {currency}', fontMm: Math.max(2.5, heightMm / 6), bold: true, align: 'right', showWhen: 'price' },
-      { id: 'barcode', kind: 'barcode', x: 1.5, y: heightMm * 0.74, w, h: heightMm * 0.2 },
+      { id: 'barcode', kind: 'barcode', x: 2, y: heightMm * 0.74, w: widthMm - 4.5, h: heightMm * 0.2 },
     ],
   };
 }

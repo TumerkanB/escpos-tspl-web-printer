@@ -146,6 +146,18 @@ export function TestPanel({
                   Read raw status
                 </button>
               </div>
+              <div className="row">
+                {mode === 'label' && (
+                  <button disabled={!printer.connected} onClick={() => void run('Feed one label', () => printer.feedLabel())}>
+                    Feed one label
+                  </button>
+                )}
+                {mode === 'receipt' && (
+                  <button disabled={!printer.connected} onClick={() => void run('Cut command', () => printer.cutPaper())}>
+                    Cut paper now
+                  </button>
+                )}
+              </div>
               {raw && <p className="hint">Raw status bytes (printer, offline, paper): {raw}</p>}
               <h3>Roll counter</h3>
               <p className="hint">Counts what was printed since the roll was last changed. Reset it when you load a new roll.</p>

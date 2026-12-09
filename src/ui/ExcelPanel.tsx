@@ -5,6 +5,8 @@ import { drawLabel, fitLabel } from '../render/draw';
 import type { LabelData, LabelTemplate } from '../render/labels';
 import { priceChanges, readTable, rowsToLabels, withSerials, type ColumnMap, type RowIssue, type Table } from '../data/table';
 import { downloadBlob } from './download';
+import { toCsv } from '../data/csv';
+import { labelSizeWarning } from '../render/labels';
 import { Field, HtmlPreview, Section, Split } from './shared';
 import type { Notify } from './types';
 
@@ -67,13 +69,12 @@ export function ExcelPanel({
   const { labels, copies, issues } = useMemo(() => {
     if (!table) return { labels: [] as LabelData[], copies: [] as number[], issues: [] as RowIssue[] };
     const filter = filterColumn && filterValue ? { column: filterColumn, value: filterValue } : undefined;
-    const result = rowsToLabels(table, map, defaultCopies, filter);
+    const result =
+      priceOnly && previous && priceKey && priceColumn
+        ? priceChanges(previous, table, priceKey, priceColumn, map, defaultCopies, filter)
+        : rowsToLabels(table, map, defaultCopies, filter);
     let out = result.labels;
-    let outCopies = result.copies;
-    if (priceOnly && previous && priceKey && priceColumn) {
-      out = priceChanges(previous, table, priceKey, priceColumn, map);
-      outCopies = out.map(() => defaultCopies);
-    }
+    const outCopies = result.copies;
     const start = Number(serialStart);
     if (serialStart.trim() !== '' && Number.isFinite(start)) {
       out = withSerials(out, start, Number(serialStep) || 1);
@@ -98,6 +99,17 @@ export function ExcelPanel({
     };
   }, [template, labels]);
   const total = copies.reduce((sum, n) => sum + n, 0);
+  const categoryCounts = useMemo(() => {
+    if (!table || !filterColumn) return [] as Array<[string, number]>;
+    const index = table.headers.indexOf(filterColumn);
+    if (index < 0) return [] as Array<[string, number]>;
+    const counts = new Map<string, number>();
+    for (const row of table.rows) {
+      const value = (row[index] ?? '').trim();
+      counts.set(value, (counts.get(value) ?? 0) + 1);
+    }
+    return [...counts].sort((a, b) => b[1] - a[1]).slice(0, 30);
+  }, [table, filterColumn]);
   const duplicateCodes = useMemo(() => {
     const seen = new Map<string, number>();
     for (const l of labels) seen.set(l.code, (seen.get(l.code) ?? 0) + 1);
@@ -152,20 +164,19 @@ export function ExcelPanel({
   const downloadLabelsCsv = () => {
     const header = ['Name', 'Code', 'Barcode', 'Price', 'Old price', 'Discount', 'Expiry', 'Serial', 'Copies'];
     const rows = labels.map((l, i) => [l.name, l.code, l.barcode ?? '', l.price ?? '', l.oldPrice ?? '', l.discount ?? '', l.expiry ?? '', l.serial ?? '', String(copies[i] ?? 1)]);
-    const csv = [header, ...rows].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    downloadBlob(new Blob([csv], { type: 'text/csv' }), 'labels-to-print.csv');
+    downloadBlob(new Blob([toCsv([header, ...rows])], { type: 'text/csv' }), 'labels-to-print.csv');
   };
 
   const downloadLeftOut = () => {
     if (!table) return;
     const header = ['Row', 'Reason', ...table.headers];
     const lines = issues.map((i) => [String(i.row), i.message, ...(table.rows[i.row - 1] ?? [])]);
-    const csv = [header, ...lines].map((r) => r.map((c) => `"${String(c).replace(/"/g, '""')}"`).join(',')).join('\r\n');
-    downloadBlob(new Blob([csv], { type: 'text/csv' }), 'rows-left-out.csv');
+    downloadBlob(new Blob([toCsv([header, ...lines])], { type: 'text/csv' }), 'rows-left-out.csv');
   };
 
   const running = job?.status === 'running';
-  const canResume = job?.status === 'paused' || job?.status === 'failed' || job?.status === 'cancelled';
+  const canResume = job?.status === 'paused' || job?.status === 'failed';
+  const sizeWarning = template ? labelSizeWarning(template, printer.settings) : null;
 
   return (
     <Split
@@ -272,6 +283,18 @@ export function ExcelPanel({
               </>
             )}
           </div>
+          {filterColumn && categoryCounts.length > 0 && (
+            <div>
+              <p className="hint">Rows per value in {filterColumn}. Click a value to filter by it.</p>
+              <div className="row">
+                {categoryCounts.map(([value, n]) => (
+                  <button key={value || '(empty)'} onClick={() => setFilterValue(value)}>
+                    {value || '(empty)'} · {n}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
           <p className="hint">
             {labels.length} label(s) from {table.rows.length} row(s), {total} to print.
           </p>
@@ -313,6 +336,7 @@ export function ExcelPanel({
           ) : (
             <p className="empty">{table ? 'No label yet. Choose the Name and Code columns.' : 'Choose a file to see the first label here.'}</p>
           )}
+          {sizeWarning && <p className="warning">{sizeWarning}</p>}
           {previewWarnings.map((w) => (
             <p key={w} className="warning">{w}</p>
           ))}

@@ -1,23 +1,58 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Thermelo embedded print request",
-  "description": "Messages sent with window.postMessage to the Thermelo page. Replies carry the same id with type 'result'.",
+  "description": "Messages sent with window.postMessage to the Thermelo page. Replies carry the same id with type 'result'; a 'warning' in a successful reply means a clone copy did not print.",
   "type": "object",
-  "required": ["channel", "id", "type"],
+  "required": [
+    "channel",
+    "id",
+    "type"
+  ],
   "properties": {
-    "channel": { "const": "thermelo" },
-    "id": { "type": "string", "minLength": 1, "maxLength": 64 },
-    "token": { "type": "string", "description": "Required only when a shared secret is set in Thermelo." },
-    "type": { "enum": ["status", "print-receipt", "print-labels"] },
-    "templateId": { "type": "string", "description": "Design to use. Defaults to the first design." },
+    "channel": {
+      "const": "thermelo"
+    },
+    "id": {
+      "type": "string",
+      "minLength": 1,
+      "maxLength": 64
+    },
+    "token": {
+      "type": "string",
+      "description": "Required only when a shared secret is set in Thermelo."
+    },
+    "type": {
+      "enum": [
+        "status",
+        "print-receipt",
+        "print-labels"
+      ]
+    },
+    "templateId": {
+      "type": "string",
+      "description": "Design to use. Defaults to the first design."
+    },
     "receipt": {
       "type": "object",
-      "required": ["businessName", "total", "items", "payments"],
+      "required": [
+        "businessName",
+        "total",
+        "items",
+        "payments"
+      ],
       "properties": {
-        "businessName": { "type": "string" },
-        "total": { "type": "string" },
-        "items": { "type": "array" },
-        "payments": { "type": "array" }
+        "businessName": {
+          "type": "string"
+        },
+        "total": {
+          "type": "string"
+        },
+        "items": {
+          "type": "array"
+        },
+        "payments": {
+          "type": "array"
+        }
       }
     },
     "labels": {
@@ -26,16 +61,36 @@
       "maxItems": 500,
       "items": {
         "type": "object",
-        "required": ["name", "code"],
+        "required": [
+          "name",
+          "code"
+        ],
         "properties": {
-          "name": { "type": "string" },
-          "code": { "type": "string" },
-          "barcode": { "type": "string" },
-          "price": { "type": "string" }
+          "name": {
+            "type": "string"
+          },
+          "code": {
+            "type": "string"
+          },
+          "barcode": {
+            "type": "string"
+          },
+          "price": {
+            "type": "string"
+          }
         }
       }
     },
-    "copies": { "type": "integer", "minimum": 1, "maximum": 100 }
+    "copies": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100
+    },
+    "printer": {
+      "type": "string",
+      "maxLength": 64,
+      "description": "Id of the printer to use. Defaults to the default printer for the request."
+    }
   },
   "additionalProperties": true
 }

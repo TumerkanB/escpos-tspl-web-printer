@@ -1,4 +1,4 @@
-import { barsSvg, code128Modules, ean13Modules, normalizeEan13 } from './barcode';
+import { barsSvg, code128Modules, productBarcode } from './barcode';
 import { CSS_PX_PER_MM } from './html';
 import { esc, fill } from './escape';
 import { qrSvg } from './qr';
@@ -91,6 +91,26 @@ export interface LabelTemplate {
 
 const DIGITS_MM = 1.8;
 
+// Designs can come from an imported file, so only numbers and known words reach the markup.
+const num = (value: unknown, fallback = 0): number => (typeof value === 'number' && Number.isFinite(value) ? value : fallback);
+const PICTURE = /^data:image\/(png|jpe?g|gif|webp);base64,[a-z0-9+/=\s]*$/i;
+
+/**
+ * Warns when a design does not suit the printer's label: too tall is cut off at the bottom, and
+ * too wide for the head is scaled down.
+ */
+export function labelSizeWarning(
+  template: LabelTemplate,
+  printer: { readonly labelHeightMm: number; readonly headWidthMm: number },
+): string | null {
+  const scale = Math.min(1, printer.headWidthMm / template.widthMm);
+  if (template.heightMm * scale > printer.labelHeightMm + 0.5) {
+    return `This design is ${template.heightMm} mm tall but the printer's label is ${printer.labelHeightMm} mm, so the bottom will be cut off. Change the label height in Settings or pick another design.`;
+  }
+  if (scale < 0.99) return `This design is wider than the ${printer.headWidthMm} mm print head, so it is scaled down.`;
+  return null;
+}
+
 /** Smallest font size that auto-fit will use, in mm. */
 export const MIN_FIT_FONT_MM = 1.2;
 
@@ -112,31 +132,29 @@ export function renderLabelHtml(template: LabelTemplate, data: LabelData, fontSi
     expiry: data.expiry ?? '',
     currency: '€',
   };
-  const ean = normalizeEan13(data.barcode, data.code);
   const parts: string[] = [];
   for (const el of template.elements) {
     if (el.showWhen && !data[el.showWhen]) continue;
-    const pos = `left:${el.x}mm;top:${el.y}mm;width:${el.w}mm;height:${el.h}mm;`;
+    const pos = `left:${num(el.x)}mm;top:${num(el.y)}mm;width:${num(el.w)}mm;height:${num(el.h)}mm;`;
     const id = `data-id="${esc(el.id)}"`;
     if (el.kind === 'text') {
-      const lines = el.maxLines ?? 1;
+      const lines = Math.floor(num(el.maxLines, 1));
       const clamp = lines > 1
         ? `display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:${lines};`
         : 'white-space:nowrap;text-overflow:clip;';
       const style =
-        `${pos}font-size:${fontSizes[el.id] ?? el.fontMm}mm;line-height:1.1;` +
-        `font-weight:${el.bold ? 800 : 500};text-align:${el.align ?? 'left'};` +
+        `${pos}font-size:${num(fontSizes[el.id] ?? el.fontMm, 2)}mm;line-height:1.1;` +
+        `font-weight:${el.bold ? 800 : 500};text-align:${el.align === 'center' || el.align === 'right' ? el.align : 'left'};` +
         (el.mono ? "font-family:Consolas,'Courier New',monospace;" : '') +
         (el.uppercase ? 'text-transform:uppercase;letter-spacing:0.25mm;' : '') +
         (el.lineThrough ? 'text-decoration:line-through;text-decoration-thickness:0.25mm;' : '') +
         `overflow:hidden;${clamp}`;
       parts.push(`<div ${id} style="position:absolute;${style}">${fill(el.text, values)}</div>`);
     } else if (el.kind === 'barcode') {
-      const barH = Math.max(1, el.h - DIGITS_MM);
-      const isCode128 = el.format === 'CODE128';
-      const value = isCode128 ? (data.barcode || data.code || '0') : ean;
-      const modules = isCode128 ? code128Modules(value) : ean13Modules(ean);
-      const digits = isCode128 ? value : `${ean[0]} ${ean.slice(1, 7)} ${ean.slice(7)}`;
+      const barH = Math.max(1, num(el.h) - DIGITS_MM);
+      const text128 = data.barcode || data.code || '0';
+      const { modules, text: digits } =
+        el.format === 'CODE128' ? { modules: code128Modules(text128), text: text128 } : productBarcode(data.barcode, data.code);
       parts.push(
         `<div ${id} style="position:absolute;${pos}">` +
           `<div style="height:${barH}mm">${barsSvg(modules)}</div>` +
@@ -147,14 +165,14 @@ export function renderLabelHtml(template: LabelTemplate, data: LabelData, fontSi
       const text = el.text ? fill(el.text, values) : data.qrText ?? '';
       if (text) parts.push(`<div style="position:absolute;${pos}">${qrSvg(text)}</div>`);
     } else if (el.kind === 'image') {
-      parts.push(`<div ${id} style="position:absolute;${pos}"><img src="${esc(el.src)}" alt="" style="width:100%;height:100%;object-fit:contain"/></div>`);
+      if (PICTURE.test(el.src)) parts.push(`<div ${id} style="position:absolute;${pos}"><img src="${esc(el.src)}" alt="" style="width:100%;height:100%;object-fit:contain"/></div>`);
     } else {
-      const border = el.fill ? '' : `box-sizing:border-box;border:${el.strokeMm ?? 0.3}mm solid #000;`;
+      const border = el.fill ? '' : `box-sizing:border-box;border:${num(el.strokeMm, 0.3)}mm solid #000;`;
       const background = el.fill ? 'background:#000;' : '';
       parts.push(`<div style="position:absolute;${pos}${background}${border}"></div>`);
     }
   }
-  return `<div style="position:relative;width:${template.widthMm}mm;height:${template.heightMm}mm;overflow:hidden;background:#fff">${parts.join('')}</div>`;
+  return `<div style="position:relative;width:${num(template.widthMm, 48)}mm;height:${num(template.heightMm, 25)}mm;overflow:hidden;background:#fff">${parts.join('')}</div>`;
 }
 
 /** Size of a label in CSS pixels, for drawing it. */

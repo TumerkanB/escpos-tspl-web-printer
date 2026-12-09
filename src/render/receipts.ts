@@ -87,7 +87,8 @@ const LAYOUT_PX: Record<58 | 80, Record<ReceiptTextSize, number>> = {
 };
 
 export function receiptCssWidth(template: ReceiptTemplate): number {
-  return LAYOUT_PX[template.paperMm][template.textSize];
+  const roll = LAYOUT_PX[template.paperMm === 80 ? 80 : 58];
+  return roll[template.textSize] ?? roll.normal;
 }
 
 const RULE = '<div style="border-top:0.3mm dashed #000;margin:1.2mm 0"></div>';
@@ -95,7 +96,8 @@ const RULE = '<div style="border-top:0.3mm dashed #000;margin:1.2mm 0"></div>';
 function lineHtml(line: ReceiptLine, values: Record<string, string>, data: ReceiptData | null): string {
   const size = line.big ? '1.25em' : '1em';
   const weight = line.bold ? 800 : 500;
-  const align = line.align ?? 'left';
+  // Only known words reach the markup: designs can come from an imported file.
+  const align = line.align === 'center' || line.align === 'right' ? line.align : 'left';
   const base = `font-size:${size};font-weight:${weight};`;
   if (line.text.trim() === '{rule}') return RULE;
   if (line.text.trim() === '{qr}') {

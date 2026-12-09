@@ -125,7 +125,12 @@ export function LabelDesigner({ templates, notify, onSaved }: { templates: Label
   const save = () => {
     const id = BUILT_IN.has(draft.id) ? newId('label') : draft.id;
     const saved: LabelTemplate = { ...draft, id, name: draft.name.trim() || 'Label design' };
-    saveLabelTemplate(saved);
+    try {
+      saveLabelTemplate(saved);
+    } catch {
+      notify('The design could not be saved: browser storage is full. Use a smaller picture or remove old designs.', 'error');
+      return;
+    }
     setDraft(saved);
     setSourceId(saved.id);
     notify(`Design "${saved.name}" saved on this computer.`, 'ok');

@@ -42,7 +42,17 @@ export function addHistory(entry: Omit<HistoryEntry, 'id' | 'at'>): void {
   const store = storage();
   if (!store) return;
   const next: HistoryEntry = { ...entry, id: `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`, at: new Date().toISOString() };
-  store.setItem(KEY, JSON.stringify([next, ...loadHistory()].slice(0, LIMIT)));
+  const list = [next, ...loadHistory()].slice(0, LIMIT);
+  // Recording must never turn a successful print into a failed one (storage can be full).
+  try {
+    store.setItem(KEY, JSON.stringify(list));
+  } catch {
+    try {
+      store.setItem(KEY, JSON.stringify(list.map(({ payload, ...rest }) => rest)));
+    } catch {
+      // Still no room: this job is not recorded.
+    }
+  }
 }
 
 export function clearHistory(): void {

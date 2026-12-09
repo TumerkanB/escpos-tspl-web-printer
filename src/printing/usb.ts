@@ -29,6 +29,7 @@ export interface UsbDevice {
   readonly vendorId: number;
   readonly productId: number;
   readonly productName?: string;
+  readonly serialNumber?: string;
   readonly opened: boolean;
   readonly configuration: UsbConfiguration | null;
   open(): Promise<void>;
@@ -63,6 +64,13 @@ export async function requestPrinter(): Promise<UsbDevice> {
     throw new Error('This browser cannot print over USB. Use Chrome or Edge on https or localhost.');
   }
   return usb.requestDevice({ filters: [{ classCode: PRINTER_CLASS }] });
+}
+
+/** Every printer this site was given before (for more than one printer). */
+export async function printerDevices(): Promise<UsbDevice[]> {
+  const usb = usbApi();
+  if (!usb || !window.isSecureContext) return [];
+  return (await usb.getDevices()).filter(looksLikePrinter);
 }
 
 /** The printer this site was given before, or null. */

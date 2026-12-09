@@ -76,7 +76,12 @@ export function ReceiptDesigner({ templates, notify, onSaved }: { templates: Rec
   const save = () => {
     const id = BUILT_IN.has(draft.id) ? newId('receipt') : draft.id;
     const saved: ReceiptTemplate = { ...built, id, name: draft.name.trim() || 'Receipt design' };
-    saveReceiptTemplate(saved);
+    try {
+      saveReceiptTemplate(saved);
+    } catch {
+      notify('The design could not be saved: browser storage is full.', 'error');
+      return;
+    }
     setDraft(saved);
     setSourceId(saved.id);
     notify(`Receipt design "${saved.name}" saved on this computer.`, 'ok');

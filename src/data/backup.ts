@@ -1,4 +1,6 @@
-import type { PrinterSettings } from '../printing/printer';
+import { sanitizeSettings, type PrinterSettings } from '../printing/printer';
+import { localPrinterStore, normalizeEntries, type PrinterEntry } from '../printing/hub';
+import { loadProfiles, saveProfile, type Profile } from './profiles';
 import type { LabelTemplate } from '../render/labels';
 import type { ReceiptTemplate } from '../render/receipts';
 import { LABEL_TEMPLATES, RECEIPT_TEMPLATES } from './defaults';
@@ -14,6 +16,9 @@ export interface Backup {
   readonly labelTemplates: LabelTemplate[];
   readonly receiptTemplates: ReceiptTemplate[];
   readonly trustedOrigins: string[];
+  /** The saved printers, without their USB identity. Absent in older backups. */
+  readonly printers?: PrinterEntry[];
+  readonly profiles?: Profile[];
 }
 
 const BUILT_IN_IDS = new Set([...LABEL_TEMPLATES, ...RECEIPT_TEMPLATES].map((t) => t.id));
@@ -26,6 +31,8 @@ export function buildBackup(settings: PrinterSettings): Backup {
     labelTemplates: loadLabelTemplates().filter((t) => !BUILT_IN_IDS.has(t.id)),
     receiptTemplates: loadReceiptTemplates().filter((t) => !BUILT_IN_IDS.has(t.id)),
     trustedOrigins: loadTrustedOrigins(),
+    printers: (localPrinterStore.load() ?? []).map(({ identity, ...entry }) => entry),
+    profiles: loadProfiles(),
   };
 }
 
@@ -49,7 +56,14 @@ export function parseBackup(text: string): Backup {
   for (const t of b.receiptTemplates) {
     if (typeof t?.id !== 'string' || !Array.isArray(t.header)) throw new Error('A receipt design in the backup is malformed.');
   }
-  return b as Backup;
+  return {
+    ...(b as Backup),
+    settings: b.settings ? sanitizeSettings(b.settings) : null,
+    printers: b.printers === undefined ? undefined : normalizeEntries(b.printers),
+    profiles: Array.isArray(b.profiles)
+      ? b.profiles.filter((p) => typeof p?.name === 'string').map((p) => ({ name: p.name, settings: sanitizeSettings(p.settings) }))
+      : undefined,
+  };
 }
 
 /** Writes a backup into this computer's storage. Designs with the same id are replaced. */
@@ -58,4 +72,10 @@ export function applyBackup(backup: Backup, saveSettings: (s: PrinterSettings) =
   for (const t of backup.labelTemplates) saveLabelTemplate(t);
   for (const t of backup.receiptTemplates) saveReceiptTemplate(t);
   saveTrustedOrigins(backup.trustedOrigins.filter((o) => typeof o === 'string'));
+  for (const p of backup.profiles ?? []) saveProfile(p.name, p.settings);
+  if (backup.printers && backup.printers.length > 0) {
+    // A printer already paired on this computer keeps its USB identity.
+    const here = new Map((localPrinterStore.load() ?? []).map((e) => [e.id, e.identity]));
+    localPrinterStore.save(backup.printers.map((e) => ({ ...e, identity: here.get(e.id) })));
+  }
 }

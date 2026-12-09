@@ -23,3 +23,4 @@ export { loadHistory, addHistory, clearHistory, type HistoryEntry, type ReprintP
 export { validateLabel, expiryDate, withSerials, priceChanges, type RowFilter, type RowIssue, type RowsResult } from '../data/table';
 export { calibrationLabelHtml, calibrationReceiptHtml } from '../render/calibration';
 export { describeStatus, decodeStatus, STATUS_COMMANDS, type PrinterStatus } from '../printing/status';
+export { PrinterHub, localPrinterStore, type PrinterEntry, type PrinterRole, type PrinterIdentity, type PrinterStore, type HubEvent } from '../printing/hub';
