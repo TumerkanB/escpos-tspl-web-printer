@@ -97,7 +97,7 @@ export function ExcelPanel({
     return () => {
       cancelled = true;
     };
-  }, [template, labels]);
+  }, [template, labels, printer.settings.decimalComma]);
   const total = copies.reduce((sum, n) => sum + n, 0);
   const categoryCounts = useMemo(() => {
     if (!table || !filterColumn) return [] as Array<[string, number]>;
@@ -115,7 +115,7 @@ export function ExcelPanel({
     for (const l of labels) seen.set(l.code, (seen.get(l.code) ?? 0) + 1);
     return [...seen].filter(([, n]) => n > 1).map(([code]) => code);
   }, [labels]);
-  const canPrint = Boolean(table && template && labels.length > 0 && map.name && map.code && printer.connected);
+  const canPrint = Boolean(table && template && labels.length > 0 && map.name && map.code && printer.canPrint);
 
   const load = async (file: File | undefined) => {
     if (!file) return;
@@ -124,6 +124,12 @@ export function ExcelPanel({
       setTable(loaded);
       setFileName(file.name);
       setMap(guessMap(loaded.headers));
+      setFilterColumn('');
+      setFilterValue('');
+      setPrevious(null);
+      setPriceKey('');
+      setPriceColumn('');
+      setPriceOnly(false);
       notify(`${loaded.rows.length} row(s) read from ${file.name}.`, 'info');
     } catch (err) {
       notify(`The file could not be read: ${err instanceof Error ? err.message : String(err)}`, 'error');
@@ -188,7 +194,15 @@ export function ExcelPanel({
       </p>
       <label className="file-button">
         Choose a spreadsheet or CSV file
-        <input type="file" accept=".xlsx,.csv,.txt" onChange={(e) => void load(e.target.files?.[0])} />
+        <input
+          type="file"
+          accept=".xlsx,.csv,.txt"
+          onChange={(e) => {
+            const file = e.target.files?.[0];
+            e.target.value = '';
+            void load(file);
+          }}
+        />
       </label>
       {!table && (
         <div className="row">
@@ -228,7 +242,14 @@ export function ExcelPanel({
           </div>
           <div className="grid">
             <Field label="Only rows where this column...">
-              <select value={filterColumn} onChange={(e) => setFilterColumn(e.target.value)}>
+              <select
+                value={filterColumn}
+                onChange={(e) => {
+                  const v = e.target.value;
+                  setFilterColumn(v);
+                  if (!v) setFilterValue('');
+                }}
+              >
                 <option value="">— no filter —</option>
                 {table.headers.map((h) => (
                   <option key={h} value={h}>
@@ -247,7 +268,15 @@ export function ExcelPanel({
               <input value={serialStep} onChange={(e) => setSerialStep(e.target.value)} />
             </Field>
             <Field label="Previous price list (optional)" hint="Choose the older file to print only the rows whose price changed.">
-              <input type="file" accept=".xlsx,.csv,.txt" onChange={(e) => void loadPrevious(e.target.files?.[0])} />
+              <input
+                type="file"
+                accept=".xlsx,.csv,.txt"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = '';
+                  void loadPrevious(file);
+                }}
+              />
             </Field>
             {previous && (
               <>
@@ -337,8 +366,8 @@ export function ExcelPanel({
             <p className="empty">{table ? 'No label yet. Choose the Name and Code columns.' : 'Choose a file to see the first label here.'}</p>
           )}
           {sizeWarning && <p className="warning">{sizeWarning}</p>}
-          {previewWarnings.map((w) => (
-            <p key={w} className="warning">{w}</p>
+          {previewWarnings.map((w, i) => (
+            <p key={`${i}-${w}`} className="warning">{w}</p>
           ))}
           {duplicateCodes.map((code) => (
             <p key={code} className="warning">Code {code} appears more than once. Check the rows before printing.</p>

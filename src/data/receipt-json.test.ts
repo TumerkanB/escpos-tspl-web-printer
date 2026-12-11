@@ -14,5 +14,11 @@ describe('parseReceiptJson', () => {
     expect(() => parseReceiptJson('[]')).toThrow(/one object/);
     expect(() => parseReceiptJson('{"businessName":"A","total":12,"items":[],"payments":[]}')).toThrow(/total/);
     expect(() => parseReceiptJson('{"businessName":"A","total":"1","items":[{"code":"1"}],"payments":[]}')).toThrow(/name/);
+    expect(() => parseReceiptJson('{"businessName":"A","total":"1","items":[],"payments":[],"taxLines":[{"name":"A"}]}')).toThrow(/tax line/);
+  });
+
+  it('accepts valid taxLines', () => {
+    const receipt = parseReceiptJson('{"businessName":"A","total":"1","items":[],"payments":[],"taxLines":[{"code":"D","percent":"8%","amount":"0.80"}]}');
+    expect(receipt.taxLines).toEqual([{ code: 'D', percent: '8%', amount: '0.80' }]);
   });
 });

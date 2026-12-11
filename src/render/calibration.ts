@@ -17,7 +17,9 @@ export function calibrationLabelHtml(options: {
   for (let mm = 0; mm <= printWidthMm; mm++) {
     const long = mm % 5 === 0;
     ticks.push(`<div style="position:absolute;left:${mm}mm;top:0;width:0.2mm;height:${long ? 3 : 1.5}mm;background:#000"></div>`);
-    if (long) ticks.push(`<div style="position:absolute;left:${mm + 0.4}mm;top:3.2mm;font:1.6mm/1 Arial,sans-serif">${mm}</div>`);
+    if (long && mm > 0 && mm <= printWidthMm - 3) {
+      ticks.push(`<div style="position:absolute;left:${mm + 0.4}mm;top:3.2mm;font:1.6mm/1 Arial,sans-serif">${mm}</div>`);
+    }
   }
   for (let mm = 0; mm <= heightMm; mm++) {
     const long = mm % 5 === 0;
@@ -38,9 +40,9 @@ export function calibrationLabelHtml(options: {
     `<div style="position:relative;width:${printWidthMm}mm;height:${heightMm}mm;background:#fff;box-sizing:border-box;border:0.3mm solid #000">` +
     ticks.join('') +
     labelBox +
-    `<div style="position:absolute;left:50%;top:50%;width:6mm;height:0.2mm;background:#000"></div>` +
-    `<div style="position:absolute;left:50%;top:50%;width:0.2mm;height:6mm;background:#000"></div>` +
-    `<div style="position:absolute;left:2mm;top:${Math.max(6, heightMm / 2 + 1)}mm;font:1.8mm/1.25 Arial,sans-serif;width:${printWidthMm - 4}mm">` +
+    `<div style="position:absolute;left:${printWidthMm / 2 - 2}mm;top:${heightMm / 2 - 0.1}mm;width:4mm;height:0.2mm;background:#000"></div>` +
+    `<div style="position:absolute;left:${printWidthMm / 2 - 0.1}mm;top:${heightMm / 2 - 2}mm;width:0.2mm;height:4mm;background:#000"></div>` +
+    `<div style="position:absolute;left:4mm;top:${Math.max(6, heightMm / 2 + 2.5)}mm;font:1.6mm/1.2 Arial,sans-serif;width:${printWidthMm - 6}mm">` +
     lines.join('<br/>') +
     `</div>` +
     `</div>`

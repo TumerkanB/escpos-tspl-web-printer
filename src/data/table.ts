@@ -13,7 +13,7 @@ export async function readTable(file: File): Promise<Table> {
   const name = file.name.toLowerCase();
   let grid: string[][];
   if (name.endsWith('.csv') || name.endsWith('.txt')) {
-    grid = parseCsv(await file.text());
+    grid = parseCsv((await file.text()).replace(/^\uFEFF/, ''));
   } else {
     const [first] = await readXlsxFile(file);
     grid = (first?.data ?? []).map((row) => row.map((cell) => (cell === null || cell === undefined ? '' : String(cell))));

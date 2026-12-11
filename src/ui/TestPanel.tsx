@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import type { PrinterSettings, ThermalPrinter } from '../printing/printer';
 import { SAMPLE_LABEL, SAMPLE_RECEIPT, LABEL_TEMPLATES, RECEIPT_TEMPLATES } from '../data/defaults';
 import { drawLabel, drawReceipt } from '../render/draw';
-import { labelCssSize, renderLabelHtml } from '../render/labels';
+import { renderLabelHtml } from '../render/labels';
 import { renderReceiptHtml } from '../render/receipts';
 import { buildPdf, canvasToJpeg } from '../printing/pdf';
 import { HtmlPreview, Section, Split, SubTabs } from './shared';
@@ -23,10 +23,10 @@ export function TestPanel({
   notify: Notify;
   mode: OutputMode;
 }) {
-  const receipt = RECEIPT_TEMPLATES[0]!;
+  const receipt = useMemo(() => ({ ...RECEIPT_TEMPLATES[0]!, paperMm: settings.paperMm }), [settings.paperMm]);
   const label = LABEL_TEMPLATES[0]!;
-  const receiptHtml = useMemo(() => renderReceiptHtml(receipt, SAMPLE_RECEIPT), [receipt]);
-  const labelHtml = useMemo(() => renderLabelHtml(label, SAMPLE_LABEL), [label]);
+  const receiptHtml = useMemo(() => renderReceiptHtml(receipt, SAMPLE_RECEIPT), [receipt, settings.decimalComma]);
+  const labelHtml = useMemo(() => renderLabelHtml(label, SAMPLE_LABEL), [label, settings.decimalComma]);
   const [raw, setRaw] = useState<string | null>(null);
   const [counters, setCounters] = useState(loadCounters);
   const reset = (kind: 'receipt' | 'labels') => {
@@ -37,6 +37,7 @@ export function TestPanel({
   const run = async (text: string, action: () => Promise<void>) => {
     try {
       await action();
+      setCounters(loadCounters());
       notify(`${text} sent to the printer.`, 'ok');
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), 'error');
@@ -76,7 +77,7 @@ export function TestPanel({
                   <div className="row">
                     {mode === 'receipt' && (
                       <button
-                        disabled={!printer.connected}
+                        disabled={!printer.canPrint}
                         onClick={() =>
                           void run('Test receipt', async () =>
                             printer.printReceipt(await drawReceipt(receipt, SAMPLE_RECEIPT), 'Test receipt', {
@@ -92,7 +93,7 @@ export function TestPanel({
                     )}
                     {mode === 'label' && (
                       <button
-                        disabled={!printer.connected}
+                        disabled={!printer.canPrint}
                         onClick={() =>
                           void run('Test label', async () =>
                             printer.printLabels([await drawLabel(label, SAMPLE_LABEL)], 1, 'Test label', {
@@ -120,7 +121,7 @@ export function TestPanel({
                   )}
                   {mode === 'label' && (
                     <>
-                      <h3>Label ({labelCssSize(label).width.toFixed(0)} px wide on screen)</h3>
+                      <h3>Label ({label.widthMm} × {label.heightMm} mm)</h3>
                       <HtmlPreview html={labelHtml} zoom={3} />
                     </>
                   )}
@@ -136,7 +137,7 @@ export function TestPanel({
             <Section title="Printer tools">
               {mode === 'receipt' && (
                 <div className="row">
-                  <button disabled={!printer.connected} onClick={() => void run('Cash drawer signal', () => printer.openCashDrawer())}>
+                  <button disabled={!printer.canPrint} onClick={() => void run('Cash drawer signal', () => printer.openCashDrawer())}>
                     Open cash drawer
                   </button>
                 </div>
@@ -148,12 +149,12 @@ export function TestPanel({
               </div>
               <div className="row">
                 {mode === 'label' && (
-                  <button disabled={!printer.connected} onClick={() => void run('Feed one label', () => printer.feedLabel())}>
+                  <button disabled={!printer.canPrint} onClick={() => void run('Feed one label', () => printer.feedLabel())}>
                     Feed one label
                   </button>
                 )}
                 {mode === 'receipt' && (
-                  <button disabled={!printer.connected} onClick={() => void run('Cut command', () => printer.cutPaper())}>
+                  <button disabled={!printer.canPrint} onClick={() => void run('Cut command', () => printer.cutPaper())}>
                     Cut paper now
                   </button>
                 )}

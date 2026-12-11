@@ -191,7 +191,15 @@ export function LabelDesigner({ templates, notify, onSaved }: { templates: Label
         <div className="list">
           {draft.elements.map((e) => (
             <button key={e.id} className={`item ${e.id === selected ? 'selected' : ''}`} onClick={() => setSelected(e.id)}>
-              {e.kind === 'text' ? `Text: ${e.text}` : e.kind === 'barcode' ? `Barcode (${e.format ?? 'EAN13'})` : e.kind === 'qr' ? 'QR code' : 'Line / box'}
+              {e.kind === 'text'
+                ? `Text: ${e.text}`
+                : e.kind === 'barcode'
+                  ? `Barcode (${e.format ?? 'EAN13'})`
+                  : e.kind === 'qr'
+                    ? 'QR code'
+                    : e.kind === 'image'
+                      ? 'Picture'
+                      : 'Line / box'}
             </button>
           ))}
           {draft.elements.length === 0 && <p className="hint">No elements yet. Add one above.</p>}
@@ -209,8 +217,8 @@ export function LabelDesigner({ templates, notify, onSaved }: { templates: Label
       right={
         <Section title="Preview">
           <HtmlPreview html={previewHtml} zoom={3} />
-          {warnings.map((w) => (
-            <p key={w} className="warning">{w}</p>
+          {warnings.map((w, i) => (
+            <p key={`${i}-${w}`} className="warning">{w}</p>
           ))}
         </Section>
       }
@@ -244,7 +252,15 @@ function ElementProps({
       </Field>
       {element.kind === 'image' && (
         <Field label="Picture (PNG or JPEG)">
-          <input type="file" accept="image/png,image/jpeg" onChange={(e) => pickImage(e.target.files?.[0], (src) => onChange({ src }))} />
+          <input
+            type="file"
+            accept="image/png,image/jpeg"
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              e.target.value = '';
+              pickImage(file, (src) => onChange({ src }));
+            }}
+          />
         </Field>
       )}
       {element.kind === 'text' && (

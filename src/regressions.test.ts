@@ -1,14 +1,18 @@
 /** Each test here pins a bug that was found in review, so it cannot quietly come back. */
 import { describe, expect, it } from 'vitest';
 import { toCsv } from './data/csv';
-import { priceChanges, validateLabel } from './data/table';
+import { readTable, priceChanges, validateLabel } from './data/table';
 import { parseBackup } from './data/backup';
+import { RECEIPT_58, SAMPLE_RECEIPT } from './data/defaults';
 import { CloneError } from './printing/errors';
 import { PrinterHub, normalizeEntries, type PrinterStore } from './printing/hub';
 import { LabelJob, type LabelSink } from './printing/jobs';
 import { sanitizeSettings } from './printing/printer';
 import { productBarcode } from './render/barcode';
+import { calibrationLabelHtml } from './render/calibration';
+import { isDecimalComma, setDecimalComma } from './render/escape';
 import { labelSizeWarning, renderLabelHtml, type LabelTemplate } from './render/labels';
+import { renderReceiptHtml } from './render/receipts';
 
 describe('barcodes print the number the product has', () => {
   it('prints an EAN-8 as EAN-8', () => {
@@ -153,5 +157,56 @@ describe('printer list', () => {
 describe('CSV downloads', () => {
   it('stops spreadsheet formulas but keeps plain negative numbers', () => {
     expect(toCsv([['=HYPERLINK("x")', '-10%', '-1.50', '@cmd']])).toBe(`"'=HYPERLINK(""x"")","-10%","-1.50","'@cmd"`);
+  });
+
+  it('strips a leading UTF-8 BOM from CSV files', async () => {
+    const file = { name: 'bom.csv', text: async () => '\uFEFFName,Code\nTea,001' } as File;
+    const table = await readTable(file);
+    expect(table.headers).toEqual(['Name', 'Code']);
+    expect(table.rows).toEqual([['Tea', '001']]);
+  });
+});
+
+describe('decimal comma and receipt defaults', () => {
+  it('formats extraDiscount with decimal comma and hides empty optional receipt lines', () => {
+    setDecimalComma(true);
+    try {
+      expect(isDecimalComma()).toBe(true);
+      const html = renderReceiptHtml(RECEIPT_58, SAMPLE_RECEIPT);
+      expect(html).toContain('-18,75');
+      expect(html).toContain('Date: 08.12.2026');
+      expect(html).not.toContain('Data:');
+      const minimal = renderReceiptHtml(RECEIPT_58, { businessName: 'Shop', total: '5.00', items: [], payments: [] });
+      expect(minimal).not.toContain('Till:');
+      expect(minimal).not.toContain('Date:');
+      expect(minimal).not.toContain('Receipt:');
+    } finally {
+      setDecimalComma(false);
+    }
+  });
+
+  it('centers the calibration crosshair and clears the left ruler ticks', () => {
+    const html = calibrationLabelHtml({
+      printWidthMm: 48,
+      labelWidthMm: 55,
+      heightMm: 25,
+      offsetXMm: 0,
+      offsetYMm: 0,
+      gapMm: 2,
+    });
+    expect(html).toContain('left:22mm;top:12.4mm;width:4mm;height:0.2mm');
+    expect(html).toContain('left:23.9mm;top:10.5mm;width:0.2mm;height:4mm');
+    expect(html).toContain('left:4mm;');
+    expect(html).not.toContain('font:1.6mm/1 Arial,sans-serif">0<');
+    const wide = calibrationLabelHtml({
+      printWidthMm: 72,
+      labelWidthMm: 72,
+      heightMm: 25,
+      offsetXMm: 0,
+      offsetYMm: 0,
+      gapMm: 2,
+    });
+    expect(wide).toContain('>65<');
+    expect(wide).not.toContain('>70<');
   });
 });

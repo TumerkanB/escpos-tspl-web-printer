@@ -5,7 +5,7 @@ import { downloadBlob } from './download';
 import { DriverHelp } from './DriverHelp';
 import { currentLanguage, languages, setLanguage, t } from '../i18n';
 import { deleteProfile, loadProfiles, saveProfile } from '../data/profiles';
-import { clearErrors, loadErrors } from '../data/errorlog';
+import { clearErrors, loadErrors, subscribeErrors } from '../data/errorlog';
 import { diagnosticsText } from '../data/diagnostics';
 import { isWebUsbSupported } from '../printing/usb';
 import { Field, HtmlPreview, Section, Split, SubTabs } from './shared';
@@ -32,6 +32,8 @@ export function SettingsPanel({
   const [profileName, setProfileName] = useState('');
   const [profiles, setProfiles] = useState(loadProfiles);
   const [errors, setErrors] = useState(loadErrors);
+
+  useEffect(() => subscribeErrors(() => setErrors(loadErrors())), []);
 
   const copyDiagnostics = async () => {
     const text = diagnosticsText({
@@ -97,7 +99,7 @@ export function SettingsPanel({
   );
   const labelHtml = useMemo(
     () => renderLabelHtml({ ...LABEL_TEMPLATES[0]!, widthMm: draft.labelWidthMm, heightMm: draft.labelHeightMm }, SAMPLE_LABEL),
-    [draft.labelWidthMm, draft.labelHeightMm],
+    [draft.labelWidthMm, draft.labelHeightMm, settings.decimalComma],
   );
 
   return (
@@ -261,7 +263,15 @@ export function SettingsPanel({
           <button onClick={exportBackup}>Export backup</button>
           <label className="file-button">
             Import backup
-            <input type="file" accept="application/json,.json" onChange={(e) => void importBackup(e.target.files?.[0])} />
+            <input
+              type="file"
+              accept="application/json,.json"
+              onChange={(e) => {
+                const file = e.target.files?.[0];
+                e.target.value = '';
+                void importBackup(file);
+              }}
+            />
           </label>
         </div>
       </Section>
@@ -287,8 +297,8 @@ export function SettingsPanel({
           <p className="hint">No errors recorded.</p>
         ) : (
           <ul>
-            {errors.map((e) => (
-              <li key={`${e.at}-${e.message}`}>
+            {errors.map((e, i) => (
+              <li key={`${i}-${e.at}`}>
                 <small>{new Date(e.at).toLocaleString()}</small> {e.message}
               </li>
             ))}

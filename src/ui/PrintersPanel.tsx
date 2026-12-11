@@ -83,7 +83,17 @@ export function PrintersPanel({ hub, notify, mode }: { hub: PrinterHub; notify: 
             </div>
             <div className="grid">
               <Field label="Name">
-                <input defaultValue={entry.name} onBlur={(e) => e.target.value !== entry.name && hub.update(entry.id, { name: e.target.value })} />
+                <input
+                  defaultValue={entry.name}
+                  onBlur={(e) => {
+                    const trimmed = e.target.value.trim();
+                    if (!trimmed) {
+                      e.target.value = entry.name;
+                      return;
+                    }
+                    if (trimmed !== entry.name) hub.update(entry.id, { name: trimmed });
+                  }}
+                />
               </Field>
               <Field label="Used for">
                 <select value={entry.role} onChange={(e) => hub.update(entry.id, { role: e.target.value as PrinterRole })}>

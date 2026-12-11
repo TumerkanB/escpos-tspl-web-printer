@@ -107,7 +107,7 @@ export function startBridge(options: BridgeOptions): () => void {
       return { ok: false, error: request.printer ? `No printer with id "${request.printer}" is set up in the tool.` : `No ${role} printer is set up in the tool. Add one on the Printers page.` };
     }
     // No automatic reconnect here: with several printers, "the first one the browser remembers" could be the wrong one.
-    if (!printer.connected) {
+    if (!printer.connected && !printer.settings.dryRun) {
       return { ok: false, error: `The ${role} printer is not connected in this window. Open the tool and connect it on the Printers page.` };
     }
     // A failed clone is only a warning: answering "not ok" would make the host print the job twice.

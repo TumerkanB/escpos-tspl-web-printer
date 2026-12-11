@@ -4,7 +4,7 @@ import { htmlToCanvas, measureHeight, CSS_PX_PER_MM } from './html';
 import { MIN_FIT_FONT_MM, labelCssSize, renderLabelHtml, type LabelData, type LabelTemplate, type TextElement } from './labels';
 import { receiptCssWidth, renderReceiptHtml, type ReceiptData, type ReceiptTemplate } from './receipts';
 import { qrModuleCount } from './qr';
-import { fill } from './escape';
+import { fill, isDecimalComma } from './escape';
 
 export interface LabelFit {
   /** Label markup with the auto-fitted font sizes. */
@@ -23,19 +23,22 @@ const fitCache = new Map<string, LabelFit>();
 export async function fitLabel(template: LabelTemplate, data: LabelData): Promise<LabelFit> {
   // QR codes need at least 0.3 mm per module to scan reliably on a thermal print.
   const earlyWarnings: string[] = [];
+  const warnOnce = (msg: string) => {
+    if (!earlyWarnings.includes(msg)) earlyWarnings.push(msg);
+  };
   for (const el of template.elements) {
     if (el.kind !== 'qr') continue;
     const text = el.text ? fill(el.text, { ...data }) : data.qrText ?? '';
     if (!text) continue;
     const modules = qrModuleCount(text);
     const mmPerModule = Math.min(el.w, el.h) / modules;
-    if (mmPerModule < 0.3) earlyWarnings.push(`QR code is too dense for its box (${mmPerModule.toFixed(2)} mm per module, 0.3 is the minimum). Make the box bigger or the text shorter.`);
+    if (mmPerModule < 0.3) warnOnce(`QR code is too dense for its box (${mmPerModule.toFixed(2)} mm per module, 0.3 is the minimum). Make the box bigger or the text shorter.`);
   }
   // Barcodes need a clear margin (quiet zone) on both sides, or the scanner cannot find their edges.
   for (const el of template.elements) {
     if (el.kind !== 'barcode') continue;
     if (el.x < 2 || el.x + el.w > template.widthMm - 2) {
-      earlyWarnings.push('Barcode is closer than 2 mm to the label edge. Move it inward so it scans reliably.');
+      warnOnce('Barcode is closer than 2 mm to the label edge. Move it inward so it scans reliably.');
     }
   }
   const fitting = template.elements.filter(
@@ -43,7 +46,7 @@ export async function fitLabel(template: LabelTemplate, data: LabelData): Promis
   );
   if (fitting.length === 0) return { html: renderLabelHtml(template, data), warnings: earlyWarnings };
 
-  const key = JSON.stringify([template, data]);
+  const key = JSON.stringify([template, data, isDecimalComma()]);
   const cached = fitCache.get(key);
   if (cached) return cached;
 

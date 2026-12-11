@@ -16,7 +16,7 @@ input, select, textarea, button { font: inherit; font-size: 13px; }
 input, select, textarea { border: 1px solid #d4d4d8; border-radius: 6px; padding: 6px 8px; background: #fff; }
 textarea { width: 100%; font-family: Consolas, "Courier New", monospace; }
 button { border: 1px solid #d4d4d8; background: #fff; border-radius: 6px; padding: 7px 12px; cursor: pointer; }
-button:disabled { opacity: 0.45; cursor: default; }
+button:disabled { background: #f4f4f5; color: #71717a; border-color: #e4e4e7; cursor: default; }
 button.primary { background: #18181b; color: #fff; border-color: #18181b; }
 button.danger { color: #b91c1c; }
 .tabs { display: flex; flex-wrap: wrap; gap: 6px; margin: 12px 0; }
@@ -94,7 +94,7 @@ h3 { margin-top: 14px; }
 .sidebar-printer .status { color: #a1a1aa; margin: 4px 0; }
 .sidebar-printer > button { margin-top: 6px; }
 .sidebar button.primary { background: #fafafa; color: #18181b; border-color: #fafafa; font-weight: 600; }
-.sidebar button:disabled { opacity: 0.45; }
+.sidebar button:disabled { background: none; border-color: transparent; color: #d4d4d8; opacity: 0.45; }
 .sidebar-printer { margin-top: auto; padding-top: 12px; border-top: 1px solid #3f3f46; }
 .printer-row { display: flex; align-items: center; gap: 8px; }
 .printer-row .printer-icon { flex: none; }

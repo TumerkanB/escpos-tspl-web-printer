@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { ThermalPrinter } from '../printing/printer';
-import { clearHistory, loadHistory, type HistoryEntry, type ReprintPayload } from '../data/history';
+import { clearHistory, loadHistory, subscribeHistory, type HistoryEntry, type ReprintPayload } from '../data/history';
 import { loadLabelTemplates } from '../data/store';
 import { drawLabel, drawReceipt } from '../render/draw';
 import { Section, Split } from './shared';
@@ -19,6 +19,7 @@ export function HistoryPanel({
   mode: OutputMode;
 }) {
   const [all, setEntries] = useState<HistoryEntry[]>(loadHistory);
+  useEffect(() => subscribeHistory(() => setEntries(loadHistory())), []);
   // Only the jobs of the current mode are listed.
   const entries = all.filter((e) => (e.kind === 'receipt') === (mode === 'receipt'));
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -40,9 +41,10 @@ export function HistoryPanel({
         await printers.label.printLabels([await drawLabel(template, payload.data)], payload.copies, entry.title, payload);
       }
       notify('Sent to the printer again.', 'ok');
-      setEntries(loadHistory());
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), 'error');
+    } finally {
+      setEntries(loadHistory());
     }
   };
 
@@ -75,7 +77,7 @@ export function HistoryPanel({
             >
               Export CSV
             </button>
-            <button disabled={!lastRepeatable || !targetFor(lastRepeatable).connected} onClick={() => lastRepeatable && void reprint(lastRepeatable)}>
+            <button disabled={!lastRepeatable || !targetFor(lastRepeatable).canPrint} onClick={() => lastRepeatable && void reprint(lastRepeatable)}>
               Repeat last job
             </button>
           </div>
@@ -126,7 +128,7 @@ export function HistoryPanel({
                 <dd className={selected.ok ? 'ok-text' : 'error-text'}>{selected.ok ? 'Sent' : `Failed: ${selected.error ?? ''}`}</dd>
               </dl>
               <div className="row">
-                <button className="primary" disabled={!selectedPayload || !selected || !targetFor(selected).connected} onClick={() => void reprint(selected)}>
+                <button className="primary" disabled={!selectedPayload || !selected || !targetFor(selected).canPrint} onClick={() => void reprint(selected)}>
                   Print again
                 </button>
               </div>

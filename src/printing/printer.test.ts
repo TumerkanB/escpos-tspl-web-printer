@@ -75,4 +75,11 @@ describe('ThermalPrinter with a simulated USB printer', () => {
     const status = await printer.readStatus();
     expect(status.responding).toBe(false);
   });
+
+  it('allows printing in dry run mode even without a connected USB device', () => {
+    const printer = new ThermalPrinter(DEFAULT_SETTINGS);
+    expect(printer.canPrint).toBe(false);
+    printer.applySettings({ ...DEFAULT_SETTINGS, dryRun: true });
+    expect(printer.canPrint).toBe(true);
+  });
 });

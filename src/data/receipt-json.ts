@@ -32,6 +32,14 @@ export function parseReceiptJson(text: string): ReceiptData {
       throw new Error('Every payment needs "name" and "amount" as text.');
     }
   }
+  if (r.taxLines !== undefined) {
+    if (!Array.isArray(r.taxLines)) throw new Error('"taxLines" must be a list.');
+    for (const tax of r.taxLines as Array<Record<string, unknown>>) {
+      if (!tax || typeof tax.code !== 'string' || typeof tax.percent !== 'string' || typeof tax.amount !== 'string') {
+        throw new Error('Every tax line needs "code", "percent" and "amount" as text.');
+      }
+    }
+  }
   const { items, payments, ...rest } = r;
   return {
     ...(rest as Partial<ReceiptData>),

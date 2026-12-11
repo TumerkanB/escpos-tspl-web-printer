@@ -63,9 +63,10 @@ function TextReceipt({ printer, notify }: { printer: ThermalPrinter; notify: Not
     }),
     [text, big],
   );
+  const decimalComma = printer.settings.decimalComma;
   const receiptHtml = useMemo(
     () => renderReceiptHtml(template, { businessName: '', items: [], total: '', payments: [] }),
-    [template],
+    [template, decimalComma],
   );
 
   const print = async () => {
@@ -96,7 +97,7 @@ function TextReceipt({ printer, notify }: { printer: ThermalPrinter; notify: Not
         <input type="checkbox" checked={big} onChange={(e) => setBig(e.target.checked)} /> Large text
       </label>
       <div className="row">
-        <button disabled={!printer.connected || text.trim() === ''} onClick={() => void print()}>
+        <button disabled={!printer.canPrint || text.trim() === ''} onClick={() => void print()}>
           Print text (receipt mode)
         </button>
       </div>
@@ -125,7 +126,8 @@ function QuickLabel({
   const [copies, setCopies] = useState(1);
   const template = labelTemplates.find((t) => t.id === templateId) ?? labelTemplates[0];
   const data = { name, code, barcode: barcode || undefined, price: price || undefined };
-  const html = useMemo(() => (template ? renderLabelHtml(template, data) : ''), [template, name, code, barcode, price]);
+  const decimalComma = printer.settings.decimalComma;
+  const html = useMemo(() => (template ? renderLabelHtml(template, data) : ''), [template, name, code, barcode, price, decimalComma]);
 
   const print = async () => {
     if (!template) return;
@@ -133,7 +135,7 @@ function QuickLabel({
       const canvas = await drawLabel(template, data);
       const n = Math.max(1, copies);
       await printer.printLabels([canvas], n, `Label: ${name}`, { kind: 'label', templateId: template.id, data, copies: n });
-      notify(`${copies} label(s) sent to the printer.`, 'ok');
+      notify(`${n} label(s) sent to the printer.`, 'ok');
     } catch (err) {
       notify(err instanceof Error ? err.message : String(err), 'error');
     }
@@ -179,7 +181,7 @@ function QuickLabel({
         </Field>
       </div>
       <div className="row">
-        <button disabled={!printer.connected || !template} onClick={() => void print()}>
+        <button disabled={!printer.canPrint || !template} onClick={() => void print()}>
           Print label (label mode)
         </button>
       </div>
@@ -204,13 +206,14 @@ function JsonReceipt({ printer, notify }: { printer: ThermalPrinter; notify: Not
   const templates = useMemo(() => loadReceiptTemplates(), []);
   const [templateId, setTemplateId] = useState(templates[0]?.id ?? '');
   const design = templates.find((t) => t.id === templateId) ?? templates[0] ?? RECEIPT_58;
+  const decimalComma = printer.settings.decimalComma;
   const preview = useMemo(() => {
     try {
       return renderReceiptHtml(design, parseReceiptJson(text));
     } catch {
       return null;
     }
-  }, [design, text]);
+  }, [design, text, decimalComma]);
 
   const print = async () => {
     let receipt: ReceiptData;
@@ -246,7 +249,7 @@ function JsonReceipt({ printer, notify }: { printer: ThermalPrinter; notify: Not
           <textarea rows={12} value={text} onChange={(e) => setText(e.target.value)} />
           {problem && <p className="warning">{problem}</p>}
           <div className="row">
-            <button disabled={!printer.connected || text.trim() === ''} onClick={() => void print()}>
+            <button disabled={!printer.canPrint || text.trim() === ''} onClick={() => void print()}>
               Print receipt
             </button>
           </div>

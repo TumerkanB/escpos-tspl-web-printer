@@ -23,6 +23,13 @@ export interface HistoryEntry {
 
 const KEY = 'thermelo.history';
 const LIMIT = 50;
+const listeners = new Set<() => void>();
+
+/** Subscribes to print history changes (added or cleared). Returns the unsubscribe function. */
+export function subscribeHistory(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
 
 /** Browser storage, or null where there is none (for example in tests). */
 function storage(): Storage | null {
@@ -53,8 +60,10 @@ export function addHistory(entry: Omit<HistoryEntry, 'id' | 'at'>): void {
       // Still no room: this job is not recorded.
     }
   }
+  listeners.forEach((l) => l());
 }
 
 export function clearHistory(): void {
   storage()?.removeItem(KEY);
+  listeners.forEach((l) => l());
 }

@@ -17,7 +17,7 @@ import { HistoryPanel } from './ui/HistoryPanel';
 import type { NoticeKind, OutputMode } from './ui/types';
 import { t, useLanguage } from './i18n';
 import { setDecimalComma } from './render/escape';
-import { loadHistory } from './data/history';
+import { loadHistory, subscribeHistory } from './data/history';
 import { logError } from './data/errorlog';
 
 type Tab = 'test' | 'manual' | 'excel' | 'labels' | 'receipts' | 'history' | 'printers' | 'settings' | 'embed';
@@ -74,6 +74,8 @@ export function App() {
   const receiptPrinter = hub.forRole('receipt') ?? idle;
   const printer = mode === 'label' ? labelPrinter : receiptPrinter;
   const settings = printer.settings;
+  // Printed numbers follow the decimal setting synchronously before child previews render.
+  setDecimalComma(settings.decimalComma);
   // Settings only offer the printers for the current mode.
   const modePrinters = hub.list().filter((e) => e.role === mode || e.role === 'both');
   const editId = editingId && modePrinters.some((e) => e.id === editingId) ? editingId : (hub.idFor(mode) ?? '');
@@ -91,11 +93,6 @@ export function App() {
     const id = setTimeout(() => setNotice(null), notice.kind === 'error' ? 12000 : 6000);
     return () => clearTimeout(id);
   }, [notice]);
-
-  // Printed numbers follow the decimal setting everywhere.
-  useEffect(() => {
-    setDecimalComma(settings.decimalComma);
-  }, [settings.decimalComma]);
   const refreshConnection = () => {
     setConnected(printer.connected);
     setDeviceName(printer.deviceName);
@@ -120,7 +117,12 @@ export function App() {
     setStatus(NO_STATUS);
   }, [printer]);
 
-  const historyCount = loadHistory().filter((e) => (e.kind === 'receipt') === (mode === 'receipt')).length;
+  const [historyVersion, bumpHistory] = useReducer((n: number) => n + 1, 0);
+  useEffect(() => subscribeHistory(bumpHistory), []);
+  const historyCount = useMemo(
+    () => loadHistory().filter((e) => (e.kind === 'receipt') === (mode === 'receipt')).length,
+    [mode, historyVersion],
+  );
   // The pages of the current mode, in menu order, for the Alt+number shortcuts.
   const pages = PAGE_ORDER.filter((id) => pageVisible(id, mode));
   const [search, setSearch] = useState('');
@@ -358,7 +360,7 @@ export function App() {
         {settings.dryRun && (
           <div className="dry-badge">Dry run is on: jobs are recorded but nothing is sent to the printer. Turn it off in Settings.</div>
         )}
-        {supported && !connected && <div className="callout">{t('app.callout')}</div>}
+        {supported && !connected && !settings.dryRun && <div className="callout">{t('app.callout')}</div>}
 
         {notice && (
           <div className={`notice ${notice.kind}`} onClick={() => setNotice(null)} role="status" aria-live="polite">

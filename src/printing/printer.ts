@@ -178,6 +178,11 @@ export class ThermalPrinter {
     return this.device !== null;
   }
 
+  /** True when a USB printer is connected or dry run is enabled. */
+  get canPrint(): boolean {
+    return this.connected || this.settingsValue.dryRun;
+  }
+
   get deviceName(): string | null {
     return this.device ? this.device.productName ?? 'USB printer' : null;
   }

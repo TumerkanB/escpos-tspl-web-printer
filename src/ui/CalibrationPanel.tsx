@@ -76,18 +76,18 @@ export function CalibrationPanel({
   return (
     <Section title="Calibration">
       <p className="hint">
-        The ruler spans the print head ({settings.headWidthMm} mm), which is the width that prints. The box inside it is the
-        label on the roll ({settings.labelWidthMm} × {settings.labelHeightMm} mm). If the print starts too far right, use a
-        negative X shift (as many millimetres as the gap you see). Adjust in Settings and print again.
+        {mode === 'label'
+          ? `The ruler spans the print head (${settings.headWidthMm} mm), which is the width that prints. The box inside it is the label on the roll (${settings.labelWidthMm} × ${settings.labelHeightMm} mm). If the print starts too far right, use a negative X shift (as many millimetres as the gap you see). Adjust in Settings and print again.`
+          : `The box spans the printable width (${printableMm} mm for a ${settings.paperMm} mm roll). If the right edge is cut off on paper, switch the receipt roll width in Settings and print again.`}
       </p>
       <div className="row">
         {mode === 'label' && (
-          <button disabled={!printer.connected || busy} onClick={() => void printLabel()}>
+          <button disabled={!printer.canPrint || busy} onClick={() => void printLabel()}>
             Print calibration label
           </button>
         )}
         {mode === 'receipt' && (
-          <button disabled={!printer.connected || busy} onClick={() => void printReceipt()}>
+          <button disabled={!printer.canPrint || busy} onClick={() => void printReceipt()}>
             Print calibration receipt
           </button>
         )}

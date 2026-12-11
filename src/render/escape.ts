@@ -13,9 +13,12 @@ let decimalComma = false;
 export function setDecimalComma(value: boolean): void {
   decimalComma = value;
 }
+export function isDecimalComma(): boolean {
+  return decimalComma;
+}
 
 /** Keys whose values are numbers, formatted with the decimal separator in use. */
-const NUMERIC_KEYS = new Set(['price', 'oldPrice', 'total', 'amount', 'unitPrice', 'discountValue', 'totalBeforeDiscount', 'change']);
+const NUMERIC_KEYS = new Set(['price', 'oldPrice', 'total', 'amount', 'unitPrice', 'discountValue', 'totalBeforeDiscount', 'change', 'extraDiscount']);
 
 /** A value as printed: numbers use the decimal separator in use. */
 export function formatValue(key: string, value: string | number | null | undefined): string {
